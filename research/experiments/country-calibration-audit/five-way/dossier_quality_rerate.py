@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""Cascade stage 2: parent-anchored II pairwise re-rate of changed units.
+
+For each unit whose dossier was regenerated+written in cascade stage 1
+(manifest status "written"), re-rate with the same harness/protocol as
+uk_nations_fix.py: combined A/B anchored pairwise via nh_ri_comparison
+COMBINED machinery + global_adm1_iterative DIRECTIVE, v4 system from
+single_rate_v4, slot RNG seeded, model balancing via GA.pick_model_balanced
+(least-used for focal over the 7 manifest models), one attempt per pairing,
+no retries, resume-safe, single-writer, sequential.
+
+Pairings per changed unit (schedule: repeat 1 all, then repeat 2):
+  - admin1 focal: vs parent country dossier (render_country_dossier,
+    include_regimes) + vs 2 nearest siblings within ISO3 by previous final
+    score (tie-break sid). Partners frozen (never updated).
+  - country focal: vs 3 nearest other countries by previous final score
+    (tie-break ISO code). Partners frozen.
+Repeats = 2, so 6 calls per changed unit (3 partners x 2).
+Seed: previous final score (data iterativeScore else score) -- NOT a
+0.75*parent reseed (drift finding: seed weight after 20 updates ~1.2%).
+Update rule: GA.alpha_for_update from update 1 (0.20), focal only.
+
+Does NOT write data scores (prior-rerate precedent: finals are synced by
+the coordinator). Finals: analysis/dossier_quality_rerate.json +
+research/dossier-quality-manifest.json (rerate pair counts + cost + finals).
+Budget guard: stops at MAX_USD_RERATE (default $10) and reports partial.
+Credential read only by provider_models.
+"""
+from __future__ import annotations
+
+import json
+import random
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import global_adm1_iterative as GA  # noqa: E402
+import harness as H  # noqa: E402
+import provider_models as PM  # noqa: E402  ( noqa: F401 - adapter-only credential path)
+import single_rate_v4 as V4  # noqa: E402
+
+RUN_ID = "dossier-quality-rerate-20261127"
+RUN_DIR = HERE / "runs" / RUN_ID
+AGGREGATE = HERE / "analysis" / "dossier_quality_rerate.json"
+MANIFEST = HERE / "research" / "dossier-quality-manifest.json"
+SEED = 20261127
+REPEATS = 2
+MAX_USD_RERATE = Decimal("10.00")
+
+
+def load_stable(path):
+    import time as _t
+    last = None
+    for _ in range(30):
+        try:
+            m1 = path.stat().st_mtime
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            if m1 == path.stat().st_mtime:
+                return doc
+            last = "mtime changed"
+        except Exception as e:
+            last = e
+        _t.sleep(2)
+    raise RuntimeError(f"unstable {path}: {last}")
+
+
+def prev_final(rec):
+    for k in ("iterativeScore", "score"):
+        v = rec.get(k)
+        if isinstance(v, (int, float)):
+            return float(v)
+    return None
+
+
+def admin1_dossier(sid, rec, admin1, countries):
+    base = H.render_admin1_dossier(sid, rec.get("iso3"), admin1, countries)
+    if rec.get("blindSummary"):
+        assert GA.build_dossier(base, "UNUSED", True) == base
+        return base
+    return GA.build_dossier(base, H.neutralize(str(rec.get("summary") or ""), str(rec.get("name")),
+                                              str(rec.get("iso3")), "", []), False)
+
+
+def main():
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    (RUN_DIR / "writer.lock").write_text(str(__import__("os").getpid()))
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    changed = [m for m in manifest.get("records", []) if m.get("status") == "written"]
+    # Tiered rerating (supervisor decision): HIGH-confidence flags first,
+    # then MEDIUM (budget guard may stop coverage; uncovered are reported).
+    def _tier(m):
+        return 0 if str(m.get("sweep_confidence") or "").lower() == "high" else 1
+    changed.sort(key=lambda m: (_tier(m), m["kind"], str(m.get("name"))))
+    for m in changed:
+        m["rerate_tier"] = "high" if _tier(m) == 0 else "medium"
+    only = sys.argv[1] if len(sys.argv) > 1 else None
+    if only:
+        changed = [m for m in changed if m["rec_id"] == only]
+    # v4 system + directive, models
+    sys_texts = set()
+    for key in ("countries", "admin1"):
+        for c in V4.build(key):
+            sys_texts.add(c["_system"])
+    if len(sys_texts) != 1:
+        raise RuntimeError("v4 system differs between cells")
+    base_system = sys_texts.pop()
+    system = base_system + GA.DIRECTIVE
+    fman = json.loads((HERE / "frozen" / "single_rate_v4_manifest.json").read_text(encoding="utf-8"))
+    models = list(fman["models"].keys())
+    if len(models) != 7:
+        raise RuntimeError(f"expected 7 models, got {models}")
+    countries = load_stable(H.COUNTRIES_PATH)
+    admin1 = load_stable(H.ADMIN1_PATH)
+
+    # Build focal/partner dossiers + schedule
+    units = {}   # focal_region -> dict
+    excluded = {}  # region -> leaks (gap_leak, recorded)
+    dossiers = {}
+    name_of = {}
+    schedule = []  # (focal_region, partner_region, repeat)
+    for m in changed:
+        kind, rec_id = m["kind"], m["rec_id"]
+        if kind == "country":
+            rec = countries.get(rec_id)
+            if rec is None:
+                continue
+            focal = rec_id
+            seed = prev_final(rec)
+            if seed is None:
+                continue
+            dossiers[focal] = H.render_country_dossier(rec_id, countries, include_regimes=True)
+            name_of[focal] = str(rec.get("name"))
+            others = sorted(((prev_final(r), code) for code, r in countries.items() if code != rec_id and prev_final(r) is not None),
+                            key=lambda t: (abs(t[0] - seed), t[1]))
+            partners = [code for _, code in others[:3]]
+            for p in partners:
+                dossiers[p] = H.render_country_dossier(p, countries, include_regimes=True)
+                name_of[p] = str(countries[p].get("name"))
+        else:
+            rec = admin1.get(rec_id)
+            if rec is None:
+                continue
+            focal = f"{rec_id}:{rec.get('name')}"
+            seed = prev_final(rec)
+            if seed is None:
+                continue
+            iso = str(rec.get("iso3"))
+            dossiers[focal] = admin1_dossier(rec_id, rec, admin1, countries)
+            name_of[focal] = str(rec.get("name"))
+            parent_region = f"{iso}:country"
+            dossiers[parent_region] = H.render_country_dossier(iso, countries, include_regimes=True)
+            name_of[parent_region] = f"{countries.get(iso, {}).get('name')} (country-format reference)"
+            partners = [parent_region]
+            sibs = sorted(((prev_final(r), sid) for sid, r in admin1.items()
+                           if r.get("iso3") == iso and sid != rec_id and prev_final(r) is not None),
+                          key=lambda t: (abs(t[0] - seed), t[1]))
+            for _, sid in sibs[:2]:
+                preg = f"{sid}:{admin1[sid].get('name')}"
+                dossiers[preg] = admin1_dossier(sid, admin1[sid], admin1, countries)
+                name_of[preg] = str(admin1[sid].get("name"))
+                partners.append(preg)
+        units[focal] = {"kind": kind, "rec_id": rec_id, "seed": seed, "partners": partners}
+        for rep in range(1, REPEATS + 1):
+            for p in partners:
+                schedule.append((focal, p, rep))
+    # Preflight: leak gate on every dossier (skip-and-record, never rated)
+    for region, text in dossiers.items():
+        # identify record for leak check
+        if region in countries and ":" not in region:
+            rec_name = str(countries[region].get("name")); parent_name = rec_name; iso = region; sibs = []
+        elif region.endswith(":country"):
+            iso = region.split(":")[0]; rec_name = str(countries.get(iso, {}).get("name")); parent_name = rec_name
+            sibs = []
+        else:
+            sid = region.split(":")[0]; rec = admin1.get(sid, {})
+            rec_name = str(rec.get("name")); iso = str(rec.get("iso3"))
+            parent_name = str((countries.get(iso) or {}).get("name") or "")
+            sibs = [str(r.get("name")) for r in admin1.values() if r.get("iso3") == iso]
+        leaks = H.find_identity_leaks(text, rec_name, parent_name, iso, sibs)
+        if leaks:
+            # Skip-and-record (not fail-closed): a leaky dossier must never
+            # reach a rater; the unit is recorded as gap_leak and re-blinded
+            # in a follow-up repair lane, then rerated.
+            excluded.setdefault(region, leaks)
+            continue
+        try:
+            H.assert_user_text_clean(text, f"dossier:{region}")
+        except Exception as e:
+            excluded.setdefault(region, ["user_text_not_clean"])
+            print(f"gap_user_text: {region}: {str(e)[:120]}", flush=True)
+            continue
+    units = {f: u for f, u in units.items() if f not in excluded}
+    schedule = [(f, p, r) for (f, p, r) in schedule
+                if f not in excluded and p not in excluded]
+    if excluded:
+        print(f"gap_leak_excluded={json.dumps(excluded)}", flush=True)
+    print(f"changed_units={len(units)} schedule_calls={len(schedule)} "
+          f"system_sha={V4.sha(system)} seed={SEED}", flush=True)
+
+    pair_history = RUN_DIR / "pair-history.json"
+    scores = {f: u["seed"] for f, u in units.items()}
+    update_counts = {f: 0 for f in units}
+    model_usage = {f: Counter() for f in units}
+    iterations = []
+    total = Decimal("0")
+    slot_rng = random.Random(SEED + 7)
+    model_rng = random.Random(SEED + 99)
+    if pair_history.exists():
+        hist = json.loads(pair_history.read_text(encoding="utf-8"))
+        if hist.get("seed") != SEED:
+            raise SystemExit("pair-history seed mismatch")
+        iterations = hist["iterations"]; scores = dict(hist["running_scores"])
+        update_counts = dict(hist["update_counts"])
+        slot_rng = GA._rng_state_from_json(hist["slot_rng_state"])
+        model_rng = GA._rng_state_from_json(hist["model_rng_state"])
+        model_usage = {r: Counter(hist["model_usage"][r]) for r in units if r in hist["model_usage"]}
+        for r in units:
+            model_usage.setdefault(r, Counter())
+        total = Decimal(hist.get("total_usd", "0"))
+        print(f"resuming: {len(iterations)} done, {len(schedule)-len(iterations)} remaining", flush=True)
+
+    def write_hist():
+        pair_history.write_text(json.dumps({
+            "run_id": RUN_ID, "seed": SEED, "n_calls_planned": len(schedule),
+            "system_sha256": V4.sha(system), "base_system_sha256": V4.sha(base_system),
+            "seeds": {f: u["seed"] for f, u in units.items()},
+            "running_scores": scores, "update_counts": update_counts,
+            "model_usage": {r: dict(c) for r, c in model_usage.items()},
+            "slot_rng_state": GA._rng_state_to_json(slot_rng),
+            "model_rng_state": GA._rng_state_to_json(model_rng),
+            "total_usd": str(total), "iterations": iterations}, indent=1, ensure_ascii=False), encoding="utf-8")
+
+    stopped = None
+    for iteration in range(len(iterations) + 1, len(schedule) + 1):
+        if total >= MAX_USD_RERATE:
+            stopped = f"MAX_USD_RERATE {MAX_USD_RERATE} reached at {total}"
+            print(stopped, flush=True); break
+        focal, partner, rep = schedule[iteration - 1]
+        slots = [focal, partner]; slot_rng.shuffle(slots)
+        a_region, b_region = slots
+        model_key = GA.pick_model_balanced(model_rng, focal, model_usage, models)
+        for r in (a_region, b_region):
+            if r in units:
+                model_usage[r][model_key] += 1
+        user_text = GA.combined_user(dossiers, a_region, b_region)
+        result = GA._do_one(RUN_DIR, iteration, model_key, a_region, b_region, system, user_text)
+        entry = {"iteration": iteration, "repeat": rep, "focal": focal, "partner": partner,
+                 "model": model_key, "A_region": a_region, "B_region": b_region,
+                 "status": result["status"]}
+        if "cost_usd" in result:
+            entry["cost_usd"] = result["cost_usd"]; total += Decimal(result["cost_usd"])
+        if result["status"] == "ok":
+            entry["A_rating"] = result["A_rating"]; entry["B_rating"] = result["B_rating"]
+            rating = result["A_rating"] if a_region == focal else result["B_rating"]
+            update_counts[focal] += 1
+            alpha = GA.alpha_for_update(update_counts[focal])
+            old = scores[focal]; new = (1 - alpha) * old + alpha * rating
+            entry["update"] = {"region": focal, "update_number": update_counts[focal],
+                               "alpha": alpha, "rating": rating, "old_score": old, "new_score": new}
+            scores[focal] = new
+        iterations.append(entry); write_hist()
+        print(f"  {iteration}/{len(schedule)} focal={name_of[focal]} vs {name_of[partner]} "
+              f"rep={rep} status={result['status']} score={scores[focal]:.4f} total={total}", flush=True)
+
+    # Per-unit summary + manifest/aggregate (finals NOT synced to data scores)
+    per_unit = {}
+    tier_of = {m["rec_id"]: m.get("rerate_tier", "medium") for m in changed}
+    for focal, u in units.items():
+        its = [e for e in iterations if e["focal"] == focal]
+        cost = sum(Decimal(str(e.get("cost_usd", "0"))) for e in its)
+        per_unit[focal] = {"kind": u["kind"], "rec_id": u["rec_id"], "name": name_of[focal],
+                           "tier": tier_of.get(u["rec_id"], "medium"),
+                           "seed_previous_final": u["seed"], "rerate_final": scores[focal],
+                           "n_pairs_completed": len(its),
+                           "n_pairs_ok": sum(1 for e in its if e["status"] == "ok"),
+                           "fully_rerated": len(its) >= REPEATS * len(u["partners"]),
+                           "cost_usd": str(cost)}
+    uncovered = [pu for pu in per_unit.values() if not pu["fully_rerated"]]
+    AGGREGATE.write_text(json.dumps({"run_id": RUN_ID, "created": datetime.now(timezone.utc).isoformat(),
+                                     "seed": SEED, "repeats": REPEATS, "stopped": stopped,
+                                     "total_usd": str(total), "per_unit": per_unit,
+                                     "iterations": iterations}, indent=1, ensure_ascii=False), encoding="utf-8")
+    # merge into manifest
+    by_rec = {m["rec_id"]: m for m in manifest.get("records", [])}
+    for focal, pu in per_unit.items():
+        if pu["rec_id"] in by_rec:
+            by_rec[pu["rec_id"]]["rerate"] = pu
+    manifest["rerate_run_id"] = RUN_ID
+    manifest["rerate_total_usd"] = str(total)
+    manifest["rerate_stopped"] = stopped
+    manifest["rerate_uncovered"] = uncovered
+    MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"DONE rerate_finals={ {f: round(s,4) for f,s in scores.items()} } total={total} stopped={stopped}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
