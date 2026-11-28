@@ -34,3 +34,16 @@ The phase A-D worker timed out after completing all phases; the aggregate analys
 coordinator from the worker's raw artifacts. Under the standing user instruction
 (deploy everything; no approval required) the coordinator synced the Phase-D
 finals and deployed this report + data diffs.
+
+## CORRECTION (2026-11-28) — the rerate was NOT complete at first report
+The first run reported "1316/1316" but 560 calls had failed with OpenRouter
+budget-limit 403s (daily $35 cap exhausted; last OK at call ~755). 106 of 246
+units had zero OK updates and their synced scores were previous finals
+re-stamped. The user spotted the 403 log lines; this coordinator verified:
+633 OK / 560 transport_failure / 123 rejected.
+Remedy: removed the 560 transport_failure iterations from pair-history,
+re-ran with the reset budget. Final complete run (rerate2.log): 1292 calls,
+1081 OK (83.6%), 211 rejected (leak-gate skips + schema), 0 transport
+failures, $6.60 total. 8 units remain at 0 updates (leak-excluded dossiers,
+incl. DEU/AUT/KAZ/ERI genuine blind-mirror leaks); their previous finals
+were kept and are listed in the manifest. Finals re-synced from this run.
