@@ -47,3 +47,10 @@ re-ran with the reset budget. Final complete run (rerate2.log): 1292 calls,
 failures, $6.60 total. 8 units remain at 0 updates (leak-excluded dossiers,
 incl. DEU/AUT/KAZ/ERI genuine blind-mirror leaks); their previous finals
 were kept and are listed in the manifest. Finals re-synced from this run.
+
+## SECOND RERATE CORRECTION (2026-11-29) — post-England-fix rerate was budget-truncated at first pass
+The 1,240-call rerate hit the daily $35 budget at iteration 993 (248 transport
+failures). Removed failed iterations from pair-history and re-ran on the reset
+budget: final complete run = 1240 calls, 1031 OK (83.1%), 208 rejected (schema),
+1 transport_failure, $6.30. Finals synced only for units with >=1 OK update
+(update_counts>0); 0-update units kept their previous finals unstamped.

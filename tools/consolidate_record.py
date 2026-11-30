@@ -78,6 +78,10 @@ RULES FOR THIS PASS (consolidation, not compression):
    packers, breast forms or gender presentation; document-marker flagging; targeted
    anatomy inspection; outing risk in the process. "A guide for trans travellers
    advises packing strategies" is advice-column content — OUT.
+   A deferral, exclusion or eligibility criterion that applies differently
+   by sexual orientation, gender identity or gender-related history (e.g. a
+   blood-donor deferral for men who have sex with men) IS differential
+   treatment and IN — never exclude it as generic screening.
    If a source's only usable content is OUT-material, drop it silently.
    THE BACKGROUND RATE TEST (violence claims):
    STATISTICS INTERPRETATION (2026-11-27): a figure without its interpretation
@@ -183,6 +187,53 @@ RULES FOR THIS PASS (consolidation, not compression):
    cite (concluded / consultation / unenacted / in force) in the same
    sentence. Never credit a division with protections still at proposal
    stage, and never charge it with restrictions never enacted.
+   DIVISION-SPECIFICITY (2026-11-29, England root-cause) — where a source
+   covers multiple divisions/countries, attribute EACH fact to its correct
+   division in the text ("in England ...", "in Scotland alone ..."); a
+   division record must contain that division's own present-day operative
+   material even when a parent-wide version of the same topic exists. Never
+   let a UK-wide / parent-wide fact stand in for the division's own fact,
+   and never drop a division-specific claim because a sibling or parent
+   claim covers the same topic. If the inventory holds no division-specific
+   fact for a class, say so per SIBLING PARITY instead of restating the
+   parent layer.
+   DOMINANT-DIVISION ATTRIBUTION (2026-11-29, scope-limited) — where the
+   parent is a devolved/reserved-matters state and ONE division holds a
+   clear majority of the parent population AND normally supplies the
+   parent legislature's majority (e.g. England in the United Kingdom),
+   a RESERVED matter decided at parent level may be flagged as
+   parent-wide in law but driven by that division's majority ("UK-wide in
+   law; in practice carried by England's majority"), so the division gets
+   neither exemption from nor double-charge for parent policy. Scope
+   limits (do NOT apply beyond these): (i) reserved matters only — never
+   re-attribute a devolved act (e.g. a Scottish Parliament act) to another
+   division; (ii) never use it to move a sibling-specific fact into this
+   record; (iii) state the reservation/majority basis in one clause, do
+   not rewrite history to maximise attribution.
+   ANTI-HISTORY (2026-11-29) — when one source offers both history and
+   present-day operative material, present-day operative material outranks
+   history: lead with the current rule/practice, and carry history only
+   where it evidences the current regime (at most one sentence, dated),
+   or not at all. A long historical survey (decades of case law) must
+   never crowd out a present England/division-specific fact from the
+   same source (NHS specs, blocker bans, sports rules, tribunal outcomes).
+   A dated rule still in force (e.g. a 2011 blood-donor deferral) is
+   operative material, not history: state it with its enactment and
+   effective dates. Brief operative rules must be clustered into a
+   shared paragraph, never dropped to save paragraphs.
+   STATUTE PROSE (2026-11-29) — never dump raw statute text ("s2(1)(a):
+   has or has had ... Extent E+W+S+NI.") into any field. Explain each
+   cited provision in ONE plain sentence (what the applicant/visitor must
+   show/do). A raw citation fragment is a pipeline artefact; paraphrase
+   the effect and keep the citation as (Act, section) at most.
+   SEVERITY FIDELITY (2026-11-29, extends STATUS ACCURACY) — where a
+   source states a blanket or mandatory rule ("must be housed by biological
+   sex", "should not be permitted to use the women's facilities"), state
+   it as a blanket/mandatory rule. Never soften a blanket rule to a
+   discretionary one ("no automatic right", "may be asked", "may be
+   excluded") unless the source itself states discretion. If the source
+   is a court ruling that a right is qualified, give both halves: the
+   qualification AND the operative segregation rule the court upheld.
 
 4. Four-field split for the visible record: summary (visitor risk assessment),
    tangentialFactors (adjacent/turbulence, comparisons), localsOnly (resident-
@@ -255,6 +306,15 @@ GENERIC_TRAVEL = re.compile(
     r"carry-on|carry on|prohibited items|liquid limits|checked bag|security queue|"
     r"boarding|check-in|layover|jet lag|currency exchange|tipping|"
     r"traffic safety|road safety|pickpocket|scams targeting tourists", re.I)
+# DEAD-SOURCE rule (2026-11-29): a source that failed at research time
+# (HTTP 403/404, unreachable, "not retrievable") carries no claim and must
+# never reach the model or any field, including outOfScopeNotes.
+DEAD_SOURCE = re.compile(
+    r"not retrievable|could not be retrieved|unavailable at research|"
+    r"HTTP\s*[45]\d\d[^.]{0,40}at research|zero-length extract", re.I)
+# RAW-STATUTE rule: a bare citation fragment is never dossier prose.
+RAW_STATUTE = re.compile(
+    r"^\s*s\d+\(\d+\)\s*:|\bExtent\s+[EWNS][+\-]", re.I)
 # keyword keeps are a SECOND-CHANCE filter only: they cannot rescue a claim whose
 # substance the dressing test would kill (the LLM gate re-tests IN/OUT regardless).
 TRANS_KEEP = re.compile(r"outing|pat-down|secondary screen|marker mismatch|x marker", re.I)
@@ -265,6 +325,9 @@ def relevant_claims(rec):
     for s in (rec.get("sources") or []):
         if isinstance(s, dict):
             claim = s.get("summary") or s.get("title") or ""
+            if DEAD_SOURCE.search(claim):
+                dropped.append((s.get("url", ""), "dead-source: " + claim[:60]))
+                continue
             if GENERIC_TRAVEL.search(claim) and not TRANS_KEEP.search(claim):
                 dropped.append((s.get("url", ""), claim[:60]))
                 continue
@@ -488,6 +551,13 @@ def validate_output(out, problems):
         t = str(out.get(k) or "")
         if GENERIC_TRAVEL_OUT.search(t):
             problems.append(f"{k}: generic travel logistics (rejected)")
+        if DEAD_SOURCE.search(t):
+            problems.append(f"{k}: dead-source pipeline outcome quoted as "
+                            f"evidence (rejected: a 403/failed source may "
+                            f"never be cited)")
+        if RAW_STATUTE.search(t):
+            problems.append(f"{k}: raw statute fragment dumped instead of "
+                            f"explained in plain prose (rejected)")
     return not problems
 
 
@@ -635,6 +705,9 @@ def main():
         claim_list = []
         for i, s in enumerate(rec["sources"]):
             if isinstance(s, dict) and (s.get("summary") or s.get("title")):
+                # dead sources never derive a blind mirror either
+                if DEAD_SOURCE.search(str(s.get('summary') or s.get('title'))):
+                    continue
                 claim_list.append(f"[{i}] {str(s.get('summary') or s.get('title'))[:400]}")
         if claim_list:
             # batched: long claim lists overflow the model output limit
