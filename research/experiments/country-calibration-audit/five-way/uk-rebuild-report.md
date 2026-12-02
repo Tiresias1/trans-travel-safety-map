@@ -6,7 +6,7 @@
 > report, not in withholding deployment. The previous "DO NOT DEPLOY WITHOUT USER
 > REVIEW" / "Approve deploy before the broader rerun" gate is superseded and removed.
 
-## Changes (working tree only, uncommitted, unpushed)
+## Changes (deploy automatically per standing rule above; no hold for review)
 
 ### Pipeline rules (tools/consolidate_record.py, general — no UK-specific code)
 1. Political/deviation signal rule: blocked/vetoed/overridden subnational reforms

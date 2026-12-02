@@ -11,6 +11,14 @@ static, no build step).
 the risk taxonomy, and how evidence is weighed. Also linked from the site's
 About dialog.
 
+## Deployment
+
+All completed work is deployed automatically; never hold for approval unless
+explicitly requested. No pilot, build, or rebuild may be held for review
+before deployment or before a broader run. Uncertainty, open questions and
+flagged items go in the report/record — they do not block commit, push, or
+deploy.
+
 ## What the score means
 
 - **0.00 (dark red)** = a discovered trans visitor faces near-certain
