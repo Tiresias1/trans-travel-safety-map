@@ -197,19 +197,22 @@ RULES FOR THIS PASS (consolidation, not compression):
    claim covers the same topic. If the inventory holds no division-specific
    fact for a class, say so per SIBLING PARITY instead of restating the
    parent layer.
-   DOMINANT-DIVISION ATTRIBUTION (2026-11-29, scope-limited) — where the
-   parent is a devolved/reserved-matters state and ONE division holds a
-   clear majority of the parent population AND normally supplies the
-   parent legislature's majority (e.g. England in the United Kingdom),
-   a RESERVED matter decided at parent level may be flagged as
-   parent-wide in law but driven by that division's majority ("UK-wide in
-   law; in practice carried by England's majority"), so the division gets
-   neither exemption from nor double-charge for parent policy. Scope
-   limits (do NOT apply beyond these): (i) reserved matters only — never
-   re-attribute a devolved act (e.g. a Scottish Parliament act) to another
-   division; (ii) never use it to move a sibling-specific fact into this
-   record; (iii) state the reservation/majority basis in one clause, do
-   not rewrite history to maximise attribution.
+   DOMINANT-DIVISION ATTRIBUTION (2026-11-29, scope-limited; generalised
+   2026-11-30) — where the parent is a devolved/reserved-matters state and
+   ONE division holds a clear majority of the parent population AND
+   normally supplies the parent legislature's governing majority (the
+   England/United Kingdom case is the instance, not the definition), a
+   RESERVED matter decided at parent level must be flagged in that
+   division's own dossier as parent-wide in law but in practice carried by
+   that division's majority ("<parent>-wide in law; in practice carried by
+   <division>'s majority"), so the division carries its dominant
+   political weight and gets neither exemption from nor double-charge for
+   parent policy. Scope limits (do NOT apply beyond these): (i) reserved
+   matters only — never re-attribute a devolved act (e.g. a Scottish
+   Parliament act) to another division; (ii) never use it to move a
+   sibling-specific fact into this record; (iii) state the
+   reservation/majority basis in one clause, do not rewrite history to
+   maximise attribution.
    ANTI-HISTORY (2026-11-29) — when one source offers both history and
    present-day operative material, present-day operative material outranks
    history: lead with the current rule/practice, and carry history only
@@ -234,6 +237,48 @@ RULES FOR THIS PASS (consolidation, not compression):
    excluded") unless the source itself states discretion. If the source
    is a court ruling that a right is qualified, give both halves: the
    qualification AND the operative segregation rule the court upheld.
+   POLITICAL/DEVIATION SIGNALS (2026-11-30) — a subnational political act
+   that attempted, enacted, was blocked, vetoed, diluted or overridden is
+   a stance signal, not background. Where a division passed or pursued a
+   reform (e.g. a gender-recognition reform bill passed by a devolved
+   legislature), announced a position (e.g. an X-marker / minimum-age
+   announcement), or defied the parent framework, the DIVISION dossier
+   must carry it in the same sentence as its outcome and its blocker: the
+   direction the division pushed, the actor that blocked/vetoed/overrode
+   it (named: e.g. the parent government acting under a named statutory
+   power, noting first-ever use where the source records it), and the
+   vote/date where sourced. Never file the attempt only in the parent
+   dossier; never reduce it to "a reform was blocked" without naming who
+   blocked it and which way the division pushed. The outcome (never took
+   effect / blocked before commencement) is part of the fact, not a
+   reason to exclude it.
+   DIRECTION OF PREEMPTION (2026-11-30) — when a higher jurisdiction's
+   ruling constrains a division, the division dossier must state which
+   way the division pushed and who constrained it in the same paragraph
+   as the ruling: "<division> sought <position>; the <higher court>
+   ruled the opposite, so <division> is now constrained to <operative
+   rule>". A ruling stated without the division's defeated position
+   misleads scoring: it reads as the division's own choice. Conversely,
+   never credit a division with a restrictive ruling it opposed.
+   CROSS-DIVISION SOURCE ATTRIBUTION (2026-11-30) — a source that
+   describes a specific division is eligible for that division's dossier
+   regardless of which record it was filed under (copying/moving sources
+   between units of the same parent is authorised). Source eligibility
+   follows topic, not filing: custody litigation about <division> filed
+   under the parent belongs in <division>'s inventory as well as (or
+   instead of) the parent's. When the inventory holds such a source, the
+   division dossier MUST cover its operative facts (per SIBLING PARITY
+   classes), and the parent dossier must de-scope it per PARENT-SCOPE /
+   PARENT-CONTENT REPAIR below.
+   PARENT-CONTENT REPAIR (2026-11-30) — any fact in a parent dossier that
+   describes one specific division is a filing error in the parent:
+   (1) the fact must be copied into that division's dossier (with its
+   source), and (2) the parent text must de-scope it to an explicitly
+   extent-tagged example ("in <division> alone ...") or remove it. The
+   parent record must never know more about a division's custody,
+   policing, health or facilities practice than that division's own
+   dossier does; if it does, repair by moving the fact home, not by
+   deleting it from both.
 
 4. Four-field split for the visible record: summary (visitor risk assessment),
    tangentialFactors (adjacent/turbulence, comparisons), localsOnly (resident-
@@ -318,6 +363,55 @@ RAW_STATUTE = re.compile(
 # keyword keeps are a SECOND-CHANCE filter only: they cannot rescue a claim whose
 # substance the dressing test would kill (the LLM gate re-tests IN/OUT regardless).
 TRANS_KEEP = re.compile(r"outing|pat-down|secondary screen|marker mismatch|x marker", re.I)
+
+# POLITICAL/DEVIATION SIGNAL (2026-11-30): blocked/attempted/overridden
+# subnational reforms must be detectable in dossier text for validation and
+# tests. Matching is deliberately narrow: a named blocker/outcome verb).
+POLITICAL_DEVIATION = re.compile(
+    r"\b(?:blocked|vetoed|overridden|overrode|struck down|section\s*35|"
+    r"first (?:ever )?use|attempted reform|defied|refused to assent|"
+    r"never took effect|before commencement)\b", re.I)
+# OPERATIVE classes for sibling-parity / parent-repair checks.
+OPERATIVE_CLASS = re.compile(
+    r"custody|detention|prison|polic|search|health|hospital|clinic|"
+    r"facility|facilities|toilet|sport|education|school|hate.?crime|"
+    r"recognition|gender recognition", re.I)
+
+def has_political_deviation_signal(text):
+    """True iff dossier text names a blocked/overridden/attempted reform
+    outcome (POLITICAL/DEVIATION SIGNAL rule)."""
+    return bool(POLITICAL_DEVIATION.search(str(text or "")))
+
+def cross_division_eligible(source_summary, division_name):
+    """True iff a source summary names the division, making it eligible for
+    that division's dossier regardless of the record it was filed under
+    (CROSS-DIVISION SOURCE ATTRIBUTION rule)."""
+    if not division_name:
+        return False
+    return bool(re.search(r"\b" + re.escape(str(division_name)) + r"\b",
+                          str(source_summary or ""), re.I))
+
+def division_specific_fact_in_parent(parent_text, division_name):
+    """True iff one sentence of parent text names the division in an
+    operative-class context (PARENT-CONTENT REPAIR rule trigger: copy the
+    fact home, de-scope the parent). Pure extent-tagged mentions without
+    an operative class do not trigger."""
+    if not division_name:
+        return False
+    for sent in re.split(r"(?<=[.!?])\s+", str(parent_text or "")):
+        if (re.search(r"\b" + re.escape(str(division_name)) + r"\b", sent, re.I)
+                and OPERATIVE_CLASS.search(sent)):
+            return True
+    return False
+
+def dominant_division_applies(population_share, supplies_majority):
+    """True iff one division holds a population majority AND normally
+    supplies the parent legislature's governing majority
+    (DOMINANT-DIVISION ATTRIBUTION rule; generalised 2026-11-30)."""
+    try:
+        return bool(float(population_share) > 0.5 and supplies_majority)
+    except (TypeError, ValueError):
+        return False
 
 
 def relevant_claims(rec):

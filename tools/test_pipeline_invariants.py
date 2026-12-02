@@ -199,5 +199,67 @@ class TestDriftMonitor(unittest.TestCase):
         self.assertEqual(rec["seed_source"], "parent_current_score")
 
 
+class TestUKRebuildRules(unittest.TestCase):
+    """2026-11-30 UK-rebuild rules: political/deviation signals,
+    cross-division source attribution, parent-content repair, and
+    generalised dominant-division attribution (tools/consolidate_record.py)."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import consolidate_record as CR
+        cls.CR = CR
+
+    def test_political_deviation_signal_detected(self):
+        # (a) blocked/attempted/overridden reforms are stance signals.
+        blocked = ("A Gender Recognition Reform (Scotland) Bill passed in "
+                   "December 2022 by 86-39 was blocked by the UK government "
+                   "under section 35 of the Scotland Act 1998, the first ever "
+                   "use of that power, and never took effect.")
+        self.assertTrue(self.CR.has_political_deviation_signal(blocked))
+        self.assertFalse(self.CR.has_political_deviation_signal(
+            "Same-sex marriage is legal since 2014."))
+        self.assertFalse(self.CR.has_political_deviation_signal(""))
+
+    def test_political_signal_rule_in_prompt(self):
+        for phrase in ("POLITICAL/DEVIATION SIGNALS", "DIRECTION OF PREEMPTION",
+                       "CROSS-DIVISION SOURCE ATTRIBUTION", "PARENT-CONTENT REPAIR",
+                       "DOMINANT-DIVISION ATTRIBUTION"):
+            self.assertIn(phrase, self.CR.SYSTEM)
+
+    def test_cross_division_source_eligibility(self):
+        # (b) a source about division X is eligible for X regardless of filing.
+        scot = ("Judge Lady Ross ruled Scotland's prison service guidance "
+                "unlawful; sex segregation must rest on a lawful basis.")
+        self.assertTrue(self.CR.cross_division_eligible(scot, "Scotland"))
+        self.assertFalse(self.CR.cross_division_eligible(
+            "British Transport Police amended strip-search policy.", "Scotland"))
+        self.assertFalse(self.CR.cross_division_eligible(scot, ""))
+
+    def test_parent_content_repair_trigger(self):
+        # (c) an operative division fact in parent text triggers repair;
+        # a bare extent mention does not.
+        parent = ("Custody practice in Scotland has been litigated "
+                  "directly: on 19 June 2026 Judge Lady Ross ruled the "
+                  "Scottish Prison Service's guidance unlawful.")
+        self.assertTrue(self.CR.division_specific_fact_in_parent(
+            parent, "Scotland"))
+        extent_only = "Northern Ireland is still assessing the ruling."
+        self.assertFalse(self.CR.division_specific_fact_in_parent(
+            extent_only, "Scotland"))
+        self.assertFalse(self.CR.division_specific_fact_in_parent("", "Scotland"))
+
+    def test_dominant_division_generalised(self):
+        # (d) majority-population + governing-majority, not UK-named.
+        self.assertTrue(self.CR.dominant_division_applies(0.85, True))
+        self.assertFalse(self.CR.dominant_division_applies(0.40, True))
+        self.assertFalse(self.CR.dominant_division_applies(0.85, False))
+        self.assertFalse(self.CR.dominant_division_applies(None, True))
+        # prompt states the rule generally (England is the instance)
+        norm = " ".join(self.CR.SYSTEM.split())
+        self.assertIn("the England/United Kingdom case is the instance", norm)
+        self.assertIn("carried by", norm)
+
+
 if __name__ == "__main__":
     unittest.main()
