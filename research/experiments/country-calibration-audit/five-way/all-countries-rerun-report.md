@@ -1,7 +1,7 @@
 # All-countries dossier-quality rerun — 2026-11-30 rules
 
 Run: sweep `dossier-quality-sweep-20261130` + cascade `dossier-quality-cascade-20261130` + rerate `dossier-quality-rerate-20261130` (seed 20261127).
-Commit: 0b62cebe3488bdb6d89acd09a4c20e50ff133deb (see final line).
+Commit: 263540f5967e8218377ff05ff4669f969c9fd351 (data+rerate; HEAD may add a report-only hash fix) (see final line).
 HEAD at start: c5471722 (live map = UK rebuild + US queue).
 
 Note on the handoff brief: the brief described 55 transport failures in the tail.
@@ -94,4 +94,4 @@ then `676/676 DONE … total=3.5195636272 stopped=None`.
   (the England-fix aggregate `analysis/dossier_quality_rerate.json`,
   1240 calls, is a separate prior run).
 
-Commit: 0b62cebe3488bdb6d89acd09a4c20e50ff133deb
+Commit: 263540f5967e8218377ff05ff4669f969c9fd351 (data+rerate; HEAD may add a report-only hash fix)
