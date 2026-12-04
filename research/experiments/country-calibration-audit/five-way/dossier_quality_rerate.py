@@ -103,6 +103,18 @@ def main():
     only = sys.argv[1] if len(sys.argv) > 1 else None
     if only:
         changed = [m for m in changed if m["rec_id"] == only]
+        if not changed:
+            # Leak-repair lane: a repaired unit that was never a manifest
+            # focal (e.g. TCA cascade-rejected / SLB not in manifest) is
+            # scheduled from its live dossier in data/countries.json, seeded
+            # at its previous final. The synthesized entry is scheduling
+            # only; it is never written back to the manifest records.
+            if only in H.load_countries():
+                changed = [{"kind": "country", "rec_id": only,
+                            "status": "written", "rerate_tier": "medium",
+                            "synthesized_for_leak_repair": True}]
+            else:
+                raise SystemExit(f"only rec_id {only} not in countries")
     # v4 system + directive, models
     sys_texts = set()
     for key in ("countries", "admin1"):
@@ -239,6 +251,13 @@ def main():
     # numbers continue from len(iterations)+1; RNG state resumes from
     # pair-history and is never reset.
     base_iter = len(iterations)
+    if only:
+        # Append mode must not re-rate pairings already attempted in the
+        # prior run (e.g. a partial unit's 4 completed pairs): schedule
+        # only the missing (focal, partner, repeat) triples.
+        done_triples = {(e["focal"], e["partner"], e["repeat"])
+                        for e in iterations}
+        schedule = [s for s in schedule if s not in done_triples]
     planned_total = base_iter + len(schedule) if only else len(schedule)
     remaining = schedule if only else schedule[base_iter:]
 

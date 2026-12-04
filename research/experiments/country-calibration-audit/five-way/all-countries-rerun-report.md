@@ -95,3 +95,115 @@ then `676/676 DONE … total=3.5195636272 stopped=None`.
   1240 calls, is a separate prior run).
 
 Commit: 263540f5967e8218377ff05ff4669f969c9fd351 (data+rerate; HEAD may add a report-only hash fix)
+
+## Leak-repair lane — 2026-12-04 (appended)
+
+Covers the 11 `gap_leak`-excluded units (COK, AND, VGB, TCA, SLB, FLK,
+USA, ARE, NRU, FRO, PER) + 16 partial units (ASM, BIH, CHL, CPV, DJI,
+EST, GIN, ISL, JPN, KHM, MKD, NGA, NIC, SEN, TON, TWN) + USA (already in
+the 11). All 27 were rerated and synced; no unit retains a previous score
+from this lane.
+
+### Diagnosis of the gate hits
+
+- AND "and" / ARE "are" / PER "per" are ISO3-code collisions with English
+  function words, not dossier leaks. `harness.find_identity_leaks` now
+  matches the ISO3 term case-sensitively (exact uppercase); a genuine code
+  leak appears as the uppercase code. No text change for AND/PER.
+- "islands" (COK, VGB, TCA, SLB, FLK, FRO), "states" (USA), "emirates"
+  (ARE) are generic common nouns (subnational units/geography) flagged
+  because they are name tokens. Repaired by model re-blinding (`mimo`,
+  one attempt per segment, via `leak_repair_20261130.py` reusing
+  `leak_repair_reblind.rewrite_field`) of each affected segment — blind
+  fields in `data/countries.json` plus `blindDiversity` segments in
+  `frozen/diversity/*.json` (USA/ARE/SLB were diversity-only).
+- NRU `user_text_not_clean`: `blindTangential` carried an external index's
+  numeric values (-0.10, 4.88) with no denominator. One model rewrite
+  dropped the numbers, preserving rank 101st and comparative standing.
+- Partner-block discovery: SLB/KHM's nearest partner GUY carried the same
+  NRU-class defect in `blindSummary` ("barometer score rose from 7.2 …
+  to 20.6 … average of 26.8"), never gated before because GUY was never
+  an original focal/partner. GUY's `blindSummary` was repaired the same
+  way (one call, $0.0009; GUY score untouched — GUY was never a rerate
+  focal). Without this, SLB and KHM would have stayed 4/6.
+- TCA (cascade `rejected`) and SLB (not in manifest) were partner-only
+  dossiers in the original run, never focals. The rerate `only` mode now
+  schedules such a repaired unit from its live `data/countries.json`
+  dossier (synthesized scheduling entry only; manifest records unchanged).
+
+### Rerate
+
+- Same protocol: country-focal vs 3 nearest by previous final, partners
+  frozen, seed = previous final, `GA.alpha_for_update`
+  0.20→0.08→0.05, no upper clamp, `MAX_USD_RERATE` $10 cumulative (not
+  reached). Append-mode dedupe added so partial units do not re-rate
+  already-attempted (focal, partner, repeat) triples.
+- 118 new calls (794 total iterations): ok 99 new (641 total), rejected
+  19 new (153 total), **transport_failure 0** (verified over all 794
+  `result-iter*.json` files; nothing stripped or rerun).
+- Neighbour-shift note: partners are recomputed from current
+  `data/countries.json` finals (post-sync), so some partials got more
+  than the 2 missing calls (ASM +4, BIH +6, DJI/GIN/TON +4, JPN/KHM +6),
+  because their original partners were computed pre-sync. All 27 units
+  end `fully_rerated` (≥6 attempted pairs vs current partners).
+
+### Finals synced (27, `score = iterativeScore = rerate_final`)
+
+| unit | seed | final | pairs ok/attempted |
+|---|---|---|---|
+| COK | 0.593147 | 0.630826 | 5/6 |
+| AND | 0.830880 | 0.817008 | 5/6 |
+| VGB | 0.600062 | 0.562420 | 5/6 |
+| TCA | 0.692273 | 0.731498 | 6/6 |
+| SLB | 0.474060 | 0.455894 | 5/6 |
+| FLK | 0.715471 | 0.645697 | 5/6 |
+| USA | 0.379039 | 0.348000 | 6/6 |
+| ARE | 0.158422 | 0.189361 | 6/6 |
+| NRU | 0.551750 | 0.561063 | 5/6 |
+| FRO | 0.588554 | 0.567744 | 4/6 |
+| PER | 0.439865 | 0.454649 | 4/6 |
+| ASM | 0.591890 | 0.533449 | 8/8 |
+| BIH | 0.598373 | 0.504275 | 10/10 |
+| CHL | 0.713593 | 0.750913 | 6/6 |
+| CPV | 0.689156 | 0.619520 | 6/6 |
+| DJI | 0.378304 | 0.381797 | 7/8 |
+| EST | 0.718424 | 0.758479 | 5/6 |
+| GIN | 0.158687 | 0.188787 | 7/8 |
+| ISL | 0.863634 | 0.855079 | 5/6 |
+| JPN | 0.554205 | 0.636082 | 7/10 |
+| KHM | 0.475564 | 0.505965 | 8/10 |
+| MKD | 0.588897 | 0.597091 | 5/6 |
+| NGA | 0.154022 | 0.156015 | 4/6 |
+| NIC | 0.383653 | 0.364270 | 3/6 |
+| SEN | 0.162883 | 0.197629 | 4/6 |
+| TON | 0.440118 | 0.423850 | 5/8 |
+| TWN | 0.718360 | 0.712069 | 6/6 |
+
+USA now reflects its two Bloomberg Law national sources (final 0.348000).
+Bands re-derived for JPN (→ Reduced Risk), VGB (→ Elevated Risk),
+COK (→ Reduced Risk); `tools/build_data.py` OK (233 countries,
+3241 admin1 units). `tools.test_freeze_paths`,
+`tools.test_instruments`, `tools.test_pipeline_invariants` → 40 passed.
+Cache tokens: `js/app.js` + `index.html` `v=20261130b` → `v=20261130c`.
+
+### Cost (this lane)
+
+- Leak repair (15 model calls): $0.0024
+- GUY partner repair (1 call): $0.0009
+- Rerate new calls (118): $0.6258 (cumulative run total $4.1453 of $10 cap)
+- **Lane total: $0.6290**
+
+### Residuals
+
+- `test_harness.py::FrozenParentRatingScheduleTests` fails at HEAD
+  (`tools/blind_pairwise.py` sha vs frozen-schedule pin) — pre-existing,
+  unrelated to this lane (both files untouched here).
+- `frozen/diversity/*.json` edits make the `diversity_blind_sha256` pins
+  in older frozen schedules stale; originals preserved in
+  `analysis/leak_repair_backup_20261130.json` and git history.
+- 153 rejected pairwise calls overall (parse failures) — no update applied.
+- Aggregate of record for this lane:
+  `analysis/dossier_quality_rerate_append.json` (latest `per_unit` entry
+  per focal); `pair-history.json` now holds all 794 iterations.
+
+Commit: (see git log; data+rerate+leak-repair lane, cache v=20261130c)

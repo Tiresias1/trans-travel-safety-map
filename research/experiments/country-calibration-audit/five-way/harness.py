@@ -977,7 +977,12 @@ def find_identity_leaks(text: str, rec_name: str, parent_name: str,
     for term in terms:
         if not term:
             continue
-        m = re.search(rf"\b{re.escape(term)}\b", t, flags=re.I)
+        # The ISO3 code is matched case-sensitively (exact uppercase): codes
+        # can collide with English function words (AND "and", ARE "are",
+        # PER "per"), and a genuine code leak in blind text appears as the
+        # uppercase code, never as the lowercase common word.
+        flags = 0 if (iso3 and term == iso3) else re.I
+        m = re.search(rf"\b{re.escape(term)}\b", t, flags=flags)
         if m:
             hits.add(m.group(0))
     # matched surface forms may differ in case from the canonical term
