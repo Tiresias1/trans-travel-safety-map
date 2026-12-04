@@ -25,7 +25,7 @@ sys.path.insert(0, str(HERE))
 import harness as H  # noqa: E402
 import provider_models as PM  # noqa: E402
 
-RUN_ID = "dossier-quality-sweep-20261127"
+RUN_ID = "dossier-quality-sweep-20261130"
 RUN_DIR = HERE / "runs" / RUN_ID
 RESULTS = RUN_DIR / "results.jsonl"
 LEDGER = RUN_DIR / "ledger.json"
@@ -63,6 +63,29 @@ counts, rates, counts by city/category) WITHOUT interpretation context
 cannot tell high from low. Quote the share (e.g. "~40% of dossier chars").
 d) OK: subject-matter coverage is otherwise adequate.
 
+General-rule defects (2026-11-30, map to the verdicts above; never judge
+by any single country's names): a dossier is defective (THIN unless it is
+purely a posture omission, then POSTURE_EXCLUDED) if ANY of these hold:
+- DEVIATION SIGNAL: sources describe a subnational political act that was
+  attempted/blocked/vetoed/overridden/struck down, and the dossier omits it
+  or omits who blocked it / which way the division pushed (direction of
+  preemption). Quote the missing blocker/direction.
+- CROSS-DIVISION / PARENT CONTAMINATION: a source about one specific
+  division is carried only in the parent dossier, or the parent dossier
+  narrates a single division's operative fact as if country-wide (not as
+  an extent-tagged example), or a division dossier restates the parent
+  layer instead of its own operative facts.
+- DOMINANT DIVISION: a reserved/parent-level matter that in practice is
+  carried by one majority division is presented in that division's dossier
+  without its parent-wide-in-law / carried-by-majority basis, or the
+  division is exempted from / double-charged for parent policy.
+- DEAD SOURCE / STATUTE PROSE / SEVERITY / ANTI-HISTORY: the dossier cites
+  a source the inventory marks unretrievable, dumps raw statute fragments
+  instead of plain-prose effect, softens a blanket/mandatory source rule
+  into a discretionary one, or lets dated history crowd out present-day
+  operative material from the same source (dated rules still in force are
+  operative, not history).
+
 Output ONLY a JSON object, no other text:
 {"verdict": "THIN|STATS_MINUTIAE|POSTURE_EXCLUDED|OK",
  "evidence": ["short verbatim quotes supporting the verdict"],
@@ -81,9 +104,9 @@ def build_user(kind, rec_id, rec):
     lines.append("SOURCES (url + source summary):")
     for i, s in enumerate(rec.get("sources") or [], 1):
         if isinstance(s, dict):
-            lines.append(f"  [{i}] {s.get('url','')} :: {str(s.get('summary') or s.get('title') or '')[:500]}")
+            lines.append(f"  [{i}] {s.get('url','')} :: {str(s.get('summary') or s.get('title') or '')[:2500]}")
         else:
-            lines.append(f"  [{i}] {str(s)[:500]}")
+            lines.append(f"  [{i}] {str(s)[:2500]}")
     lines.append("DOSSIER TEXT:")
     lines.append(dossier[:9000])
     return "\n".join(lines)
@@ -128,10 +151,9 @@ def main():
     jobs = []  # (kind, rec_id, rec)
     for iso in sorted(countries):
         jobs.append(("country", iso, countries[iso]))
-    for sid in sorted(admin1):
-        rec = admin1[sid]
-        if rec.get("blindSummary"):
-            jobs.append(("admin1", sid, rec))
+    # All-countries run (2026-12-02): ADM1 deferred later; sweep is
+    # countries-only (233). Do not add admin1 jobs here. This keeps the
+    # sweep aggregate countries-only for the cascade/rerate stages.
     if only:
         jobs = [j for j in jobs if j[1] == only]
     done = set()

@@ -43,9 +43,12 @@ import harness as H  # noqa: E402
 import provider_models as PM  # noqa: E402  ( noqa: F401 - adapter-only credential path)
 import single_rate_v4 as V4  # noqa: E402
 
-RUN_ID = "dossier-quality-rerate-20261127"
+RUN_ID = "dossier-quality-rerate-20261130"
 RUN_DIR = HERE / "runs" / RUN_ID
-AGGREGATE = HERE / "analysis" / "dossier_quality_rerate.json"
+AGGREGATE = HERE / "analysis" / "dossier_quality_rerate_broader.json"
+# only-rec_id (append) mode never overwrites AGGREGATE: its per-call finals
+# accumulate in this separate file instead (leak-repair-20261128 guardrail).
+AGGREGATE_APPEND = HERE / "analysis" / "dossier_quality_rerate_append.json"
 MANIFEST = HERE / "research" / "dossier-quality-manifest.json"
 SEED = 20261127
 REPEATS = 2
@@ -217,17 +220,33 @@ def main():
         update_counts = dict(hist["update_counts"])
         slot_rng = GA._rng_state_from_json(hist["slot_rng_state"])
         model_rng = GA._rng_state_from_json(hist["model_rng_state"])
-        model_usage = {r: Counter(hist["model_usage"][r]) for r in units if r in hist["model_usage"]}
-        for r in units:
+        # Append mode: preserve every prior region's model usage, and seed
+        # any focal that was gap-excluded in the original run (hence absent
+        # from history, e.g. DEU) from its previous final in data.
+        model_usage = {r: Counter(c) for r, c in hist["model_usage"].items()}
+        for r, u in units.items():
             model_usage.setdefault(r, Counter())
+            scores.setdefault(r, u["seed"])
+            update_counts.setdefault(r, 0)
+        seeds_all = dict(hist.get("seeds", {}))
+        seeds_all.update({f: u["seed"] for f, u in units.items()})
         total = Decimal(hist.get("total_usd", "0"))
-        print(f"resuming: {len(iterations)} done, {len(schedule)-len(iterations)} remaining", flush=True)
+        print(f"resuming: {len(iterations)} done, "
+              f"{len(schedule) if only else len(schedule)-len(iterations)} remaining", flush=True)
+
+    # only-rec_id is append mode: the current schedule holds just this
+    # unit's pairings, appended after the prior run's iterations. Iteration
+    # numbers continue from len(iterations)+1; RNG state resumes from
+    # pair-history and is never reset.
+    base_iter = len(iterations)
+    planned_total = base_iter + len(schedule) if only else len(schedule)
+    remaining = schedule if only else schedule[base_iter:]
 
     def write_hist():
         pair_history.write_text(json.dumps({
-            "run_id": RUN_ID, "seed": SEED, "n_calls_planned": len(schedule),
+            "run_id": RUN_ID, "seed": SEED, "n_calls_planned": planned_total,
             "system_sha256": V4.sha(system), "base_system_sha256": V4.sha(base_system),
-            "seeds": {f: u["seed"] for f, u in units.items()},
+            "seeds": seeds_all if pair_history.exists() and only else {f: u["seed"] for f, u in units.items()},
             "running_scores": scores, "update_counts": update_counts,
             "model_usage": {r: dict(c) for r, c in model_usage.items()},
             "slot_rng_state": GA._rng_state_to_json(slot_rng),
@@ -235,11 +254,11 @@ def main():
             "total_usd": str(total), "iterations": iterations}, indent=1, ensure_ascii=False), encoding="utf-8")
 
     stopped = None
-    for iteration in range(len(iterations) + 1, len(schedule) + 1):
+    for offset, (focal, partner, rep) in enumerate(remaining):
+        iteration = base_iter + offset + 1
         if total >= MAX_USD_RERATE:
             stopped = f"MAX_USD_RERATE {MAX_USD_RERATE} reached at {total}"
             print(stopped, flush=True); break
-        focal, partner, rep = schedule[iteration - 1]
         slots = [focal, partner]; slot_rng.shuffle(slots)
         a_region, b_region = slots
         model_key = GA.pick_model_balanced(model_rng, focal, model_usage, models)
@@ -263,7 +282,7 @@ def main():
                                "alpha": alpha, "rating": rating, "old_score": old, "new_score": new}
             scores[focal] = new
         iterations.append(entry); write_hist()
-        print(f"  {iteration}/{len(schedule)} focal={name_of[focal]} vs {name_of[partner]} "
+        print(f"  {iteration}/{planned_total} focal={name_of[focal]} vs {name_of[partner]} "
               f"rep={rep} status={result['status']} score={scores[focal]:.4f} total={total}", flush=True)
 
     # Per-unit summary + manifest/aggregate (finals NOT synced to data scores)
@@ -280,10 +299,30 @@ def main():
                            "fully_rerated": len(its) >= REPEATS * len(u["partners"]),
                            "cost_usd": str(cost)}
     uncovered = [pu for pu in per_unit.values() if not pu["fully_rerated"]]
-    AGGREGATE.write_text(json.dumps({"run_id": RUN_ID, "created": datetime.now(timezone.utc).isoformat(),
-                                     "seed": SEED, "repeats": REPEATS, "stopped": stopped,
-                                     "total_usd": str(total), "per_unit": per_unit,
-                                     "iterations": iterations}, indent=1, ensure_ascii=False), encoding="utf-8")
+    if only:
+        # Append mode: never overwrite the original aggregate. Accumulate
+        # per-call finals (run-id suffix per record, rated units only) in
+        # the append file; prior pair-history iterations stay in place.
+        append_doc = {"run_id": RUN_ID, "seed": SEED, "repeats": REPEATS,
+                      "calls": [], "per_unit": {}}
+        if AGGREGATE_APPEND.exists():
+            append_doc = json.loads(AGGREGATE_APPEND.read_text(encoding="utf-8"))
+        call_rec = {"run_id": f"{RUN_ID}-leak-repair-{only}", "rec_id": only,
+                    "created": datetime.now(timezone.utc).isoformat(),
+                    "stopped": stopped, "total_usd": str(total),
+                    "n_iterations_added": sum(
+                        1 for e in iterations if e["focal"] in units),
+                    "per_unit": per_unit}
+        append_doc.setdefault("calls", []).append(call_rec)
+        append_doc.setdefault("per_unit", {}).update(per_unit)
+        append_doc["total_usd"] = str(total)
+        append_doc["updated"] = datetime.now(timezone.utc).isoformat()
+        AGGREGATE_APPEND.write_text(json.dumps(append_doc, indent=1, ensure_ascii=False), encoding="utf-8")
+    else:
+        AGGREGATE.write_text(json.dumps({"run_id": RUN_ID, "created": datetime.now(timezone.utc).isoformat(),
+                                         "seed": SEED, "repeats": REPEATS, "stopped": stopped,
+                                         "total_usd": str(total), "per_unit": per_unit,
+                                         "iterations": iterations}, indent=1, ensure_ascii=False), encoding="utf-8")
     # merge into manifest
     by_rec = {m["rec_id"]: m for m in manifest.get("records", [])}
     for focal, pu in per_unit.items():
@@ -292,9 +331,16 @@ def main():
     manifest["rerate_run_id"] = RUN_ID
     manifest["rerate_total_usd"] = str(total)
     manifest["rerate_stopped"] = stopped
-    manifest["rerate_uncovered"] = uncovered
+    if only:
+        # Merge uncovered: keep prior units' entries, replace this unit's.
+        done_recs = {pu["rec_id"] for pu in per_unit.values()}
+        prior = [u for u in manifest.get("rerate_uncovered", [])
+                 if u.get("rec_id") not in done_recs]
+        manifest["rerate_uncovered"] = prior + uncovered
+    else:
+        manifest["rerate_uncovered"] = uncovered
     MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"DONE rerate_finals={ {f: round(s,4) for f,s in scores.items()} } total={total} stopped={stopped}", flush=True)
+    print(f"DONE rerate_finals={ {f: round(scores[f],4) for f in units} } total={total} stopped={stopped}", flush=True)
     return 0
 
 
