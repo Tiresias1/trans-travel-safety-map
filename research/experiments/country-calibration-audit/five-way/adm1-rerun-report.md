@@ -2679,3 +2679,5 @@ Run: sweep `dossier-quality-sweep-adm1-20261130` + cascade
 - Tshopo (COD)
 - Virovitica-Podravina (HRV)
 - North Kordofan (SDN)
+
+Commit: a5c1a7a6 (data+report; this line records the data commit hash)
