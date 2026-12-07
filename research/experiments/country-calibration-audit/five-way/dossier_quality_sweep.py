@@ -25,12 +25,22 @@ sys.path.insert(0, str(HERE))
 import harness as H  # noqa: E402
 import provider_models as PM  # noqa: E402
 
-RUN_ID = "dossier-quality-sweep-20261130"
+# ADM1 mode: `python3 dossier_quality_sweep.py adm1` sweeps all 3,241
+# admin1 records into a separate run/aggregate (country run untouched).
+# Boundary-aware: ADM1 jobs are keyed by record id with their own iso3;
+# the ISO3 gate match in harness.find_identity_leaks is case-sensitive
+# (uppercase code only), so English-word code collisions never flag.
+_ADM1 = len(sys.argv) > 1 and (sys.argv[1] == "adm1" or sys.argv[1].startswith("adm1:"))
+ADM1 = _ADM1
+RUN_ID = ("dossier-quality-sweep-adm1-20261130" if _ADM1
+          else "dossier-quality-sweep-20261130")
 RUN_DIR = HERE / "runs" / RUN_ID
 RESULTS = RUN_DIR / "results.jsonl"
 LEDGER = RUN_DIR / "ledger.json"
 LOCK = RUN_DIR / "writer.lock"
-AGGREGATE = HERE / "analysis" / "dossier_quality_sweep.json"
+AGGREGATE = HERE / "analysis" / (
+    "dossier_quality_sweep_adm1.json" if _ADM1
+    else "dossier_quality_sweep.json")
 MAX_USD = Decimal("15.00")
 
 SYSTEM = """You are a dossier quality auditor for a trans-visitor travel-safety map.
@@ -143,17 +153,25 @@ def load_stable(path):
 
 
 def main():
-    only = sys.argv[1] if len(sys.argv) > 1 else None  # optional single record id for smoke test
+    # ADM1 mode: argv[1]=="adm1" (full) or "adm1:<rec_id>" (smoke).
+    # Country mode (default): argv[1] is an optional single ISO3 smoke id.
+    only = None
+    if ADM1:
+        if sys.argv[1].startswith("adm1:"):
+            only = sys.argv[1].split(":", 1)[1] or None
+    elif len(sys.argv) > 1:
+        only = sys.argv[1]
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     LOCK.write_text(str(__import__("os").getpid()))
     countries = load_stable(H.COUNTRIES_PATH)
     admin1 = load_stable(H.ADMIN1_PATH)
     jobs = []  # (kind, rec_id, rec)
-    for iso in sorted(countries):
-        jobs.append(("country", iso, countries[iso]))
-    # All-countries run (2026-12-02): ADM1 deferred later; sweep is
-    # countries-only (233). Do not add admin1 jobs here. This keeps the
-    # sweep aggregate countries-only for the cascade/rerate stages.
+    if ADM1:
+        for sid in sorted(admin1):
+            jobs.append(("admin1", sid, admin1[sid]))
+    else:
+        for iso in sorted(countries):
+            jobs.append(("country", iso, countries[iso]))
     if only:
         jobs = [j for j in jobs if j[1] == only]
     done = set()

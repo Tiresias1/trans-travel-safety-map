@@ -37,12 +37,23 @@ import harness as H  # noqa: E402
 import provider_models as PM  # noqa: E402
 import consolidate_record as CR  # noqa: E402  (prompt + validators only)
 
-RUN_ID = "dossier-quality-cascade-20261130"
+# ADM1 mode: `python3 dossier_quality_cascade.py adm1` regenerates flagged
+# admin1 records from the ADM1 sweep aggregate into data/admin1.json,
+# with its own run dir + manifest (country cascade untouched).
+# argv[1] may be "adm1" (full) or "adm1:<rec_id>" (single record).
+_ADM1 = len(sys.argv) > 1 and (sys.argv[1] == "adm1" or sys.argv[1].startswith("adm1:"))
+ADM1 = _ADM1
+RUN_ID = ("dossier-quality-cascade-adm1-20261130" if _ADM1
+          else "dossier-quality-cascade-20261130")
 RUN_DIR = HERE / "runs" / RUN_ID
 RESULTS = RUN_DIR / "results.jsonl"
 LOCK = RUN_DIR / "writer.lock"
-SWEEP_AGG = HERE / "analysis" / "dossier_quality_sweep.json"
-MANIFEST = HERE / "research" / "dossier-quality-manifest.json"
+SWEEP_AGG = HERE / "analysis" / (
+    "dossier_quality_sweep_adm1.json" if _ADM1
+    else "dossier_quality_sweep.json")
+MANIFEST = HERE / "research" / (
+    "dossier-quality-manifest-adm1.json" if _ADM1
+    else "dossier-quality-manifest.json")
 FIELDS = ("summary", "tangentialFactors", "localsOnly", "outOfScopeNotes",
           "blindSummary", "blindTangential", "blindLocalsOnly", "blindOutOfScope")
 FLAGGED = ("THIN", "STATS_MINUTIAE", "POSTURE_EXCLUDED")
@@ -115,13 +126,14 @@ def main():
     LOCK.write_text(str(__import__("os").getpid()))
     sweep = json.loads(SWEEP_AGG.read_text(encoding="utf-8"))
     flagged = [r for r in sweep["records"] if r.get("verdict") in FLAGGED]
-    # All-countries run (2026-12-02): countries (ADM0) only; ADM1 later.
-    flagged = [r for r in flagged if r.get("kind") == "country"]
+    # Country mode: countries (ADM0) only. ADM1 mode: admin1 only.
+    flagged = [r for r in flagged
+               if r.get("kind") == ("admin1" if ADM1 else "country")]
     # Forced inclusions (England-fix redo): purge subjects whose dossier
     # cited a dead source must be re-consolidated even if their verdict is
     # OK/GAP — their text is stale/broken, not merely thin.
     purge_path = HERE / "research" / "dead-purge.json"
-    if purge_path.exists():
+    if purge_path.exists() and not ADM1:
         flagged_ids = {(r["kind"], r["rec_id"]) for r in flagged}
         for p in json.loads(purge_path.read_text(encoding="utf-8")):
             if "countries" not in str(p.get("file", "")):
@@ -133,7 +145,7 @@ def main():
                                 "parsed": {"forced_purge": True}})
                 flagged_ids.add((kind, p["rec_id"]))
     mech_path = HERE / "research" / "mechanical-flags-20261130.json"
-    if mech_path.exists():
+    if mech_path.exists() and not ADM1:
         flagged_ids = {(r["kind"], r["rec_id"]) for r in flagged}
         for mp in json.loads(mech_path.read_text(encoding="utf-8")):
             if "countries" not in str(mp.get("file", "")):
@@ -144,9 +156,12 @@ def main():
                                 "name": mp.get("name"), "verdict": "THIN",
                                 "parsed": {"forced_mechanical": mp.get("reasons", [])}})
                 flagged_ids.add((kind, mp["rec_id"]))
-    # Bottom-up within countries: alphabetical by ISO3 (ADM1 deferred).
+    # Bottom-up: alphabetical by record id.
     flagged.sort(key=lambda r: str(r.get("rec_id")))
-    only = sys.argv[1] if len(sys.argv) > 1 else None
+    if ADM1:
+        only = sys.argv[1].split(":", 1)[1] if sys.argv[1].startswith("adm1:") else None
+    else:
+        only = sys.argv[1] if len(sys.argv) > 1 else None
     if only:
         flagged = [r for r in flagged if r["rec_id"] == only]
     done = set()

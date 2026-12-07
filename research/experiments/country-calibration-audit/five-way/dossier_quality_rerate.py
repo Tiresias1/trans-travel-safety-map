@@ -43,13 +43,26 @@ import harness as H  # noqa: E402
 import provider_models as PM  # noqa: E402  ( noqa: F401 - adapter-only credential path)
 import single_rate_v4 as V4  # noqa: E402
 
-RUN_ID = "dossier-quality-rerate-20261130"
+# ADM1 mode: `python3 dossier_quality_rerate.py adm1` re-rates ADM1 focals
+# (parent + 2 nearest siblings, partners frozen) from the ADM1 cascade
+# manifest, into its own run dir/aggregate. argv[1] may be "adm1" (full,
+# priority-ordered) or "adm1:<rec_id>" (append mode for one unit).
+_ADM1 = len(sys.argv) > 1 and (sys.argv[1] == "adm1" or sys.argv[1].startswith("adm1:"))
+ADM1 = _ADM1
+RUN_ID = ("dossier-quality-rerate-adm1-20261130" if _ADM1
+          else "dossier-quality-rerate-20261130")
 RUN_DIR = HERE / "runs" / RUN_ID
-AGGREGATE = HERE / "analysis" / "dossier_quality_rerate_broader.json"
+AGGREGATE = HERE / "analysis" / (
+    "dossier_quality_rerate_adm1.json" if _ADM1
+    else "dossier_quality_rerate_broader.json")
 # only-rec_id (append) mode never overwrites AGGREGATE: its per-call finals
 # accumulate in this separate file instead (leak-repair-20261128 guardrail).
-AGGREGATE_APPEND = HERE / "analysis" / "dossier_quality_rerate_append.json"
-MANIFEST = HERE / "research" / "dossier-quality-manifest.json"
+AGGREGATE_APPEND = HERE / "analysis" / (
+    "dossier_quality_rerate_adm1_append.json" if _ADM1
+    else "dossier_quality_rerate_append.json")
+MANIFEST = HERE / "research" / (
+    "dossier-quality-manifest-adm1.json" if _ADM1
+    else "dossier-quality-manifest.json")
 SEED = 20261127
 REPEATS = 2
 MAX_USD_RERATE = Decimal("10.00")
@@ -84,8 +97,19 @@ def admin1_dossier(sid, rec, admin1, countries):
     if rec.get("blindSummary"):
         assert GA.build_dossier(base, "UNUSED", True) == base
         return base
+    # Canonical GA construction (global_adm1_iterative): neutralize the
+    # summary with the PARENT name + sibling names + score values, so
+    # parent identity never survives into the rendered dossier. (An
+    # empty parent_name here left "in Albania"-class leaks in every
+    # no-blindSummary record's rendered text.)
+    iso = str(rec.get("iso3"))
+    parent = countries.get(iso) or {}
+    parent_name = str(parent.get("name") or "")
+    sibs = [str(r.get("name")) for r in admin1.values() if r.get("iso3") == iso]
+    score_vals = [rec.get("score"), rec.get("iterativeScore"),
+                  parent.get("score"), parent.get("iterativeScore")]
     return GA.build_dossier(base, H.neutralize(str(rec.get("summary") or ""), str(rec.get("name")),
-                                              str(rec.get("iso3")), "", []), False)
+                                              iso, parent_name, score_vals, sibs), False)
 
 
 def main():
@@ -97,10 +121,30 @@ def main():
     # then MEDIUM (budget guard may stop coverage; uncovered are reported).
     def _tier(m):
         return 0 if str(m.get("sweep_confidence") or "").lower() == "high" else 1
-    changed.sort(key=lambda m: (_tier(m), m["kind"], str(m.get("name"))))
+    if ADM1:
+        # Priority under the $10 cap: units whose previous final is
+        # farthest from equilibrium (parent final) first, then tier.
+        _countries_for_priority = load_stable(H.COUNTRIES_PATH)
+        _admin1_for_priority = load_stable(H.ADMIN1_PATH)
+        def _dist(m):
+            rec = _admin1_for_priority.get(m["rec_id"]) or {}
+            seed = prev_final(rec)
+            parent = _countries_for_priority.get(rec.get("iso3")) or {}
+            pfinal = prev_final(parent)
+            if seed is None or pfinal is None:
+                return 0.0
+            return abs(seed - pfinal)
+        changed.sort(key=lambda m: (-_dist(m), _tier(m), m["kind"], str(m.get("name"))))
+    else:
+        changed.sort(key=lambda m: (_tier(m), m["kind"], str(m.get("name"))))
     for m in changed:
         m["rerate_tier"] = "high" if _tier(m) == 0 else "medium"
-    only = sys.argv[1] if len(sys.argv) > 1 else None
+        if ADM1:
+            m["rerate_tier"] = "farthest-from-equilibrium"
+    if ADM1:
+        only = sys.argv[1].split(":", 1)[1] if sys.argv[1].startswith("adm1:") else None
+    else:
+        only = sys.argv[1] if len(sys.argv) > 1 else None
     if only:
         changed = [m for m in changed if m["rec_id"] == only]
         if not changed:
@@ -109,12 +153,16 @@ def main():
             # scheduled from its live dossier in data/countries.json, seeded
             # at its previous final. The synthesized entry is scheduling
             # only; it is never written back to the manifest records.
-            if only in H.load_countries():
+            if not ADM1 and only in H.load_countries():
                 changed = [{"kind": "country", "rec_id": only,
                             "status": "written", "rerate_tier": "medium",
                             "synthesized_for_leak_repair": True}]
+            elif ADM1 and only in H.load_admin1():
+                changed = [{"kind": "admin1", "rec_id": only,
+                            "status": "written", "rerate_tier": "farthest-from-equilibrium",
+                            "synthesized_for_leak_repair": True}]
             else:
-                raise SystemExit(f"only rec_id {only} not in countries")
+                raise SystemExit(f"only rec_id {only} not in {'admin1' if ADM1 else 'countries'}")
     # v4 system + directive, models
     sys_texts = set()
     for key in ("countries", "admin1"):
@@ -182,8 +230,22 @@ def main():
         for rep in range(1, REPEATS + 1):
             for p in partners:
                 schedule.append((focal, p, rep))
-    # Preflight: leak gate on every dossier (skip-and-record, never rated)
+    # Preflight: leak gate on every dossier (skip-and-record, never rated).
+    # The constant ADM1 template header ("PARENT NATIONAL FRAMEWORK")
+    # collides with the sibling token "national" (PNG/GRL parents) and
+    # is renderer chrome, not dossier content; strip that exact line
+    # before gating (no-op for country dossiers, which lack the line).
+    _CHROME = [
+        ("PARENT NATIONAL FRAMEWORK (shared context for every "
+         "dossier \u2014 no score is given)"),
+        ("### DATA STATUS\nThis division's assessment is a flagged "
+         "estimate from national-level knowledge of its distinct legal "
+         "system, not a dedicated research dossier. Rate what it "
+         "supports; do not treat thin data as either safety or danger."),
+    ]
     for region, text in dossiers.items():
+        for _chrome in _CHROME:
+            text = text.replace(_chrome, "")
         # identify record for leak check
         if region in countries and ":" not in region:
             rec_name = str(countries[region].get("name")); parent_name = rec_name; iso = region; sibs = []
@@ -251,15 +313,16 @@ def main():
     # numbers continue from len(iterations)+1; RNG state resumes from
     # pair-history and is never reset.
     base_iter = len(iterations)
-    if only:
-        # Append mode must not re-rate pairings already attempted in the
-        # prior run (e.g. a partial unit's 4 completed pairs): schedule
-        # only the missing (focal, partner, repeat) triples.
-        done_triples = {(e["focal"], e["partner"], e["repeat"])
-                        for e in iterations}
-        schedule = [s for s in schedule if s not in done_triples]
+    # Schedule only (focal, partner, repeat) triples not already attempted:
+    # append mode must not re-rate a partial unit's completed pairs, and a
+    # stripped transport_failure entry must be re-scheduled on rerun.
+    # (Transport failures never applied a score update, so stripping
+    # their history entries cannot corrupt finals.)
+    done_triples = {(e["focal"], e["partner"], e["repeat"])
+                    for e in iterations}
+    schedule = [s for s in schedule if s not in done_triples]
     planned_total = base_iter + len(schedule) if only else len(schedule)
-    remaining = schedule if only else schedule[base_iter:]
+    remaining = schedule
 
     def write_hist():
         pair_history.write_text(json.dumps({
