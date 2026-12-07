@@ -3715,4 +3715,4 @@ failures, no update applied, per protocol one attempt per pairing).
 - Żebbuġ Gozo (MLT)
 - Żebbuġ Malta (MLT)
 
-Commit: PENDING (recorded in the following commit)
+Commit: 85074c71 (data+report; this line records the data commit hash)
