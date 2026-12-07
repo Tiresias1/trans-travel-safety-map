@@ -116,6 +116,19 @@ def main():
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     (RUN_DIR / "writer.lock").write_text(str(__import__("os").getpid()))
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    # Frozen pre-sync snapshot (a5c1a7a6^ scores): seeds, priority order
+    # and partner selection MUST come from here, never from live data.
+    # Live data now holds synced rerate finals, which would recompute
+    # different nearest siblings on resume and re-rate synced units
+    # with non-frozen partners (2026-12-07 follow-up incident).
+    _frozen = None
+    if ADM1:
+        _fp = RUN_DIR / "frozen-presync.json"
+        if _fp.exists():
+            _frozen = json.loads(_fp.read_text(encoding="utf-8"))
+    def _frozen_seed(rid):
+        ent = (_frozen or {}).get("admin1", {}).get(rid)
+        return ent.get("prev_final") if ent else None
     changed = [m for m in manifest.get("records", []) if m.get("status") == "written"]
     # Tiered rerating (supervisor decision): HIGH-confidence flags first,
     # then MEDIUM (budget guard may stop coverage; uncovered are reported).
@@ -128,9 +141,12 @@ def main():
         _admin1_for_priority = load_stable(H.ADMIN1_PATH)
         def _dist(m):
             rec = _admin1_for_priority.get(m["rec_id"]) or {}
-            seed = prev_final(rec)
-            parent = _countries_for_priority.get(rec.get("iso3")) or {}
-            pfinal = prev_final(parent)
+            seed = _frozen_seed(m["rec_id"]) if _frozen else prev_final(rec)
+            if _frozen:
+                pfinal = _frozen.get("countries", {}).get(str(rec.get("iso3")))
+            else:
+                parent = _countries_for_priority.get(rec.get("iso3")) or {}
+                pfinal = prev_final(parent)
             if seed is None or pfinal is None:
                 return 0.0
             return abs(seed - pfinal)
@@ -208,7 +224,7 @@ def main():
             if rec is None:
                 continue
             focal = f"{rec_id}:{rec.get('name')}"
-            seed = prev_final(rec)
+            seed = _frozen_seed(rec_id) if _frozen else prev_final(rec)
             if seed is None:
                 continue
             iso = str(rec.get("iso3"))
@@ -218,9 +234,16 @@ def main():
             dossiers[parent_region] = H.render_country_dossier(iso, countries, include_regimes=True)
             name_of[parent_region] = f"{countries.get(iso, {}).get('name')} (country-format reference)"
             partners = [parent_region]
-            sibs = sorted(((prev_final(r), sid) for sid, r in admin1.items()
-                           if r.get("iso3") == iso and sid != rec_id and prev_final(r) is not None),
-                          key=lambda t: (abs(t[0] - seed), t[1]))
+            if _frozen:
+                # Frozen partners: nearest siblings by pre-sync final.
+                sibs = sorted(((_frozen_seed(sid), sid) for sid, r in admin1.items()
+                               if r.get("iso3") == iso and sid != rec_id
+                               and _frozen_seed(sid) is not None),
+                              key=lambda t: (abs(t[0] - seed), t[1]))
+            else:
+                sibs = sorted(((prev_final(r), sid) for sid, r in admin1.items()
+                               if r.get("iso3") == iso and sid != rec_id and prev_final(r) is not None),
+                              key=lambda t: (abs(t[0] - seed), t[1]))
             for _, sid in sibs[:2]:
                 preg = f"{sid}:{admin1[sid].get('name')}"
                 dossiers[preg] = admin1_dossier(sid, admin1[sid], admin1, countries)
@@ -335,11 +358,17 @@ def main():
             "model_rng_state": GA._rng_state_to_json(model_rng),
             "total_usd": str(total), "iterations": iterations}, indent=1, ensure_ascii=False), encoding="utf-8")
 
+    # Fresh-cap resume: the $10 budget applies to this invocation's
+    # spend (total loaded from pair-history is the prior cumulative),
+    # so a resumed run may spend another MAX_USD_RERATE beyond it.
+    session_start_total = total
     stopped = None
     for offset, (focal, partner, rep) in enumerate(remaining):
         iteration = base_iter + offset + 1
-        if total >= MAX_USD_RERATE:
-            stopped = f"MAX_USD_RERATE {MAX_USD_RERATE} reached at {total}"
+        if total - session_start_total >= MAX_USD_RERATE:
+            stopped = (f"MAX_USD_RERATE {MAX_USD_RERATE} (fresh cap) reached "
+                       f"at session spend {total - session_start_total}, "
+                       f"cumulative {total}")
             print(stopped, flush=True); break
         slots = [focal, partner]; slot_rng.shuffle(slots)
         a_region, b_region = slots
