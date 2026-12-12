@@ -4197,4 +4197,4 @@ consecutive), verified below to contain zero transport failures.
 - Żebbuġ Gozo (MLT)
 - Żebbuġ Malta (MLT)
 
-Commit: PENDING (recorded in the following hash-record commit)
+Commit: be3c4d6a (data+report; this line records the data commit hash)
