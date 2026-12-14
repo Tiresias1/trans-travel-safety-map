@@ -4390,4 +4390,4 @@ iterations 8043–8046, all ok). No TFs in the rerun.
 
 None.
 
-Commit: PENDING (recorded in the following report commit)
+Commit: 84dfda19 (data+report; this line records the data commit hash)
