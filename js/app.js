@@ -15,8 +15,8 @@ const TERRITORY_PARENT_NAMES = {"ASM":"the United States","GUM":"the United Stat
     admin1: "boundaries/admin1.geojson?v=20261107a",
   };
   const DATA_FILES = {
-    countries: "data/countries.json?v=20261130h",
-    admin1: "data/admin1.json?v=20261130h",
+    countries: "data/countries.json?v=20261130i",
+    admin1: "data/admin1.json?v=20261130i",
   };
   const META_FILE = "data/meta.json?v=20261107a";
 
@@ -533,7 +533,9 @@ const SMALL2 = 120 * zFactor;      // px²-squared-diagonal threshold (~11px dia
     <a href="https://www.geoboundaries.org/" target="_blank" rel="noopener">geoBoundaries</a>
     gbOpen (CC BY 4.0); Western Sahara polygon: Natural Earth (public domain).
     <strong>License:</strong> the map, its scores and project data are dedicated to
-    the public domain (CC0 1.0).</p>`;
+    the public domain (CC0 1.0).</p>
+    <p><em>Informational research, not personalised advice. Conditions change;
+    verify with current official travel advisories before travelling.</em></p>`;
   }
   const headerMethodology = document.getElementById("headerMethodology");
   if (headerMethodology) {

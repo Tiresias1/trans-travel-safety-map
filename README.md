@@ -21,8 +21,9 @@ deploy.
 
 ## What the score means
 
-- **0.00 (dark red)** = a discovered trans visitor faces near-certain
-  imprisonment **and** likely execution — both, not either. **1.00 (light blue)**
+- **0.00 (dark red)** = a discovered trans visitor faces imprisonment highly
+  likely after discovery, with the real potential for execution — both, not
+  either. **1.00 (light blue)**
   = the safe end of the index. No other point has a defined precise consequence;
   the five named bands (Severe / High / Elevated / Reduced / Low Risk) are
   display groupings, not calibrated thresholds.
@@ -46,8 +47,8 @@ and occupied territories render within Ukraine; Kashmir along the Line of
 Control. Contested-area decisions: [`tools/patch_dejure.md`](tools/patch_dejure.md).
 
 - Countries and first-level divisions: geoBoundaries gbOpen / ADM1 (CC BY 4.0),
-  countries patched per that policy; Western Sahara polygon from the de jure
-  Morocco/W.Sahara boundary line.
+  countries patched per that policy; Western Sahara polygon extracted from
+  Natural Earth 10m admin-0 (public domain) because gbOpen has no ESH unit.
 
 ## Repository layout
 
