@@ -4329,3 +4329,65 @@ verified below to contain zero transport failures.
 - Guadeloupe (GLP)
 
 Commit: 283549b5 (data+report; this line records the data commit hash)
+
+## Amendment #5 — follow-up 5 final-71 completion (2026-12-14)
+
+Run: `dossier-quality-rerate-adm1-20261130` (same frozen-partner
+protocol: vs parent + 2 frozen siblings, seed at previous final,
+alpha 0.20/0.08/0.05). Follow-up 5 (pid 3313629,
+`python3 -u dossier_quality_rerate.py adm1`, resuming at iteration
+7627 of 8,046 scheduled with 420 remaining) completed ALL remaining
+iterations cleanly (aggregate created 2026-12-14T08:15:33Z,
+`stopped=None`). Scheduling verified before launch: frozen-presync
+seeds/partners; remaining triples = exactly the 71 uncovered units
+(no re-rating of synced units).
+
+Transport failures: 4 TFs appeared during followup5 ('Eua vs Niuas
+rep1 iter 7693; Fiorentino vs SMR:country rep1 iter 7793;
+Chiesanuova vs SMR:country rep2 iter 7808; Orellana vs ECU:country
+rep1 iter 7811 — all costless, no update). Per protocol they were
+stripped (only those iterations; backup
+`pair-history.followup5-prestrip.json`, prestrip aggregate backup in
+analysis/) and rerun once in a fresh capped invocation (pid 2354695,
+iterations 8043–8046, all ok). No TFs in the rerun.
+
+### Counts
+
+- Adopted final set (aggregate): **8,046 iterations — ok 6,927 /
+  rejected 1,119 / transport_failure 0**.
+- Follow-up 5 segment (420 iterations incl. 4 TF-subset reruns):
+  **ok 365 / rejected 55 / TF 0**. (Rejected = parse failures,
+  no update applied, per one-attempt protocol.)
+- New finals synced vs follow-up 4: **71** (1,352 − 1,281 previously
+  synced; no previously-synced final changed). Sync via
+  `adm1_sync_finals.py`: synced=1352 total
+  (score = iterativeScore = rerate_final, band re-derived,
+  provenance recorded), uncovered_partial=0, missing=0.
+- Cumulative fully rerated: **1,352 / 1,352** written units.
+- Still uncovered: **none** (`rerate_uncovered` = []).
+
+### Cost
+
+- Follow-up 5 session spend: **$1.9891** (420 call costs incl.
+  TF-subset reruns; well under the fresh $10 cap).
+- Cumulative rerate total (aggregate `total_usd`): **$37.0223**
+  (prior $35.0332 + followup5 $1.9891).
+
+### Build / tests / deploy
+
+- `tools/build_data.py` → OK (233 countries, 3241 admin1 units;
+  ranks, meta and `divisionSpread` re-derived).
+- `tools.test_freeze_paths`, `tools.test_instruments`,
+  `tools.test_pipeline_invariants` → 40 passed.
+- Cache tokens: `v=20261130g` → `v=20261130h` (js/app.js ×2,
+  index.html ×1).
+- Credential gate: `/tmp/.openrouter_key` present; zero key matches
+  in js/app.js / index.html / data/admin1.json / data/countries.json /
+  aggregate / manifest / committed diff.
+- Auto-deployed (commit + push), per standing instruction.
+
+### Still uncovered by name
+
+None.
+
+Commit: PENDING (recorded in the following report commit)
