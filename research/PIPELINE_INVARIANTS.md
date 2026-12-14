@@ -186,3 +186,13 @@ with a verification gate in front of a hash-gated cascade. Binding rules:
   leads, self-reflection, `stopReason`. Coordinator touchpoints (promotion review,
   rerate approval) are manifest/registry-visible, never chat-only.
 
+## 10. Dossier-quality rerate seed (2026-11-30 lane)
+
+- **Seed at previous final.** `five-way/dossier_quality_rerate.py` seeds each
+  focal unit at its previous final (`prev_final`: `iterativeScore` if present,
+  else `score`), recorded per unit as `seed_previous_final`. On an ADM1 resume
+  the seed (and partners) come from the run's frozen pre-sync snapshot
+  (`frozen-presync.json`), never recomputed from live data that may already
+  hold synced rerate finals. Updates use the decaying alpha of rule 6
+  (0.20/0.08/0.05), partners frozen, focal-only updates.
+
