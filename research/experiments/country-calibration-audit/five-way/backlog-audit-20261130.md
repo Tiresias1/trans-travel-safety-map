@@ -319,3 +319,7 @@ no `js/`/`index.html` change).
   instruments 7/7; gate sanity checks above pass. Credential gate on
   staged diff: 0 matches. Commit(s): see git log (this addendum records
   the close-out commit hash in the follow-up "Report:" commit).
+
+Close-out commit: `3e875a14` (pushed; HEAD==origin/main at that commit;
+cache `v=20261130i` unchanged). Pre-existing dirty/untracked files
+elsewhere in the tree were not staged.
