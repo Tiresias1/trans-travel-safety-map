@@ -4198,3 +4198,134 @@ consecutive), verified below to contain zero transport failures.
 - Żebbuġ Malta (MLT)
 
 Commit: be3c4d6a (data+report; this line records the data commit hash)
+
+## Amendment #4 — follow-up 4 fresh-cap rerate completion (2026-12-14)
+
+Run: `dossier-quality-rerate-adm1-20261130` (same frozen-partner
+protocol: vs parent + 2 frozen siblings, seed at previous final,
+alpha 0.20/0.08/0.05). Follow-up 4 (pid 820796,
+`python3 -u dossier_quality_rerate.py adm1`, resuming at iteration
+5546 of 8,046 scheduled with 2,501 remaining) was adopted across
+multiple handoffs and stopped cleanly at its fresh $10 session cap:
+aggregate `stopped='MAX_USD_RERATE 10.00 (fresh cap) reached at
+session spend 10.000709133970, cumulative 35.033223750546'`,
+created 2026-12-14T00:40:53Z. The aggregate was rewritten on exit
+(prior mtime was the followup3 stop, 2026-12-12T17:45:28Z).
+
+Note on stale files: the run dir still contains 2,501 old
+transport-failure `result-iter*.json` files from the dead Dec-8 pass
+numbered up to 8046. They are NOT part of the adopted final set. The
+adopted set is the aggregate's 7,626 iterations (1–7626 consecutive),
+verified below to contain zero transport failures.
+
+### Counts
+
+- Adopted final set (aggregate): **7,626 iterations — ok 6,562 /
+  rejected 1,064 / transport_failure 0**.
+- Follow-up 4 segment (iterations 5546–7626): **2,081 calls — ok
+  1,760 / rejected 321 / TF 0** (420 of the 2,501 scheduled
+  followup4 iterations unrun at cap). (Rejected = parse failures,
+  no update applied, per one-attempt protocol.)
+- New finals synced vs follow-up 3: **349** (1,281 − 932 previously
+  synced; no previously-synced final changed). Sync via
+  `adm1_sync_finals.py`: synced=1281 total
+  (score = iterativeScore = rerate_final, band re-derived,
+  provenance recorded), uncovered_partial=71, missing=0.
+- Cumulative fully rerated: **1,281 / 1,352** written units.
+- Still uncovered: **71** units — full list below; machine record in
+  `rerate_uncovered` in the ADM1 manifest.
+
+### Cost
+
+- Follow-up 4 session spend: **$10.0007** (fresh cap).
+- Cumulative rerate total (aggregate `total_usd`): **$35.0332**
+  (prior $25.0325 + followup4 $10.0007).
+
+### Build / tests / deploy
+
+- `tools/build_data.py` → OK (233 countries, 3241 admin1 units;
+  ranks, meta and `divisionSpread` re-derived).
+- `tools.test_freeze_paths`, `tools.test_instruments`,
+  `tools.test_pipeline_invariants` → 40 passed.
+- Cache tokens: `v=20261130f` → `v=20261130g` (js/app.js ×2,
+  index.html ×1).
+- Credential gate: `/tmp/.openrouter_key` present; zero key matches
+  in the committed diff / js/app.js / index.html /
+  data/admin1.json / aggregate.
+- Auto-deployed (commit + push), per standing instruction.
+
+### Still uncovered by name (71, previous final kept)
+
+- Al Marqab (LBY)
+- 'Eua (TON)
+- Tozeur (TUN)
+- Putrajaya (MYS)
+- Kuala Lumpur (MYS)
+- Hormozgan (IRN)
+- Socotra (YEM)
+- Mandalay (MMR)
+- Mon (MMR)
+- Ayeyarwady (MMR)
+- Chaguanas (TTO)
+- GUARDA (PRT)
+- VILA REAL (PRT)
+- Região AutÃ³noma dos AÃ§ores (PRT)
+- Sivas (TUR)
+- Hakkâri (TUR)
+- Ihorombe (MDG)
+- Itasy (MDG)
+- Fiorentino (SMR)
+- Chiesanuova (SMR)
+- Arkhangelsk Oblast (RUS)
+- Vologda Oblast (RUS)
+- Kinshasa (COD)
+- Muscat (OMN)
+- DAMBOVITA (ROU)
+- GORJ (ROU)
+- Central Luzon (PHL)
+- North Pemba (TZA)
+- Kampot (KHM)
+- Chuy Region (KGZ)
+- Anse Aux P (SYC)
+- Takamaka (SYC)
+- Anse Etoil (SYC)
+- Shaanxi Province (CHN)
+- Anhui Province (CHN)
+- Tokushima Prefecture (JPN)
+- Sirdaryo Region (UZB)
+- Meemu (MDV)
+- Bioko Norte (GNQ)
+- Cat Island (BHS)
+- Havana (CUB)
+- Dennery (LCA)
+- Thanh Hóa (VNM)
+- Hưng Yên (VNM)
+- Sơn La (VNM)
+- Thừa Thiên Huế (VNM)
+- ALTO PARAGUAY (PRY)
+- West Kalimantan (IDN)
+- East Nusa Tenggara (IDN)
+- Thimpu (BTN)
+- Keserwan-Jbeil (LBN)
+- Gyeonggi (KOR)
+- Smiltenes novads (LVA)
+- Valkas novads (LVA)
+- Madonas novads (LVA)
+- Ogres novads (LVA)
+- Saint Paul (ATG)
+- Orellana (ECU)
+- Central Region (MWI)
+- Provincia de Herrera (PAN)
+- Ghajnsielem (MLT)
+- Żebbuġ Gozo (MLT)
+- Lattakia (SYR)
+- Red Sea (SDN)
+- Mashonaland Central (ZWE)
+- Keelung (TWN)
+- Hualien County (TWN)
+- Northern Province (RWA)
+- Phoenix Islands (KIR)
+- Nyanga (GAB)
+- Guadeloupe (GLP)
+
+Commit: 283549b5 (data+report; this line records the data commit hash)
