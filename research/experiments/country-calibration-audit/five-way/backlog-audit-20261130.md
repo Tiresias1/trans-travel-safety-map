@@ -212,3 +212,26 @@ before commit (§5).
 | 3 suite | 40 passed; instruments 7/7; harness 82/1 pre-existing |
 
 Commit: see git log (report + §10; cache unchanged).
+
+## 6. Docs fix addendum (2026-11-30, commit `6001a831`)
+
+R4/R10/R12 fixed in `6001a831` (cache `v=20261130i`):
+
+- **R4:** `README.md` 0.00 endpoint amended to the canonical wording from
+  `METHODOLOGY.md:13` ("imprisonment highly likely after discovery, with the
+  real potential for execution"); "both, not either" and
+  bands-are-display-groupings clarifications retained.
+- **R10:** `README.md` Western Sahara provenance corrected to Natural Earth
+  10m admin-0 (public domain), gbOpen has no ESH unit — matching
+  `tools/patch_dejure.md`.
+- **R12:** README disclaimer (informational, not personalised advice; verify
+  official travel advisories) added to the About dialog in `js/app.js`
+  `aboutHTML()` (the dialog content lives only there; `index.html` has an
+  empty `#aboutContent` placeholder). Cache bumped in `js/app.js` (x2) and
+  `index.html` (x1). No scores/data/frozen files/`tools/blind_pairwise.py`
+  changed; no rerate started. Symptomatic sweep of live-facing docs/code
+  (`README.md`, `METHODOLOGY.md`, `index.html`, `js/app.js`, `css/`) found no
+  other stale "near-certain imprisonment"/"likely execution" endpoint
+  wording — only historical research/frozen artifacts retain it, left
+  untouched. Validation: 40/40 standard tests pass (1 pre-existing drift
+  warning); credential gate on staged diff zero matches.
