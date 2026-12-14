@@ -234,8 +234,16 @@ def main():
             LEDGER.write_text(json.dumps({"run_id": RUN_ID, "total_usd": str(total),
                                           "counts": counts, "done": sum(counts.values()),
                                           "stopped": stopped}, indent=1), encoding="utf-8")
-    # aggregate
+    # aggregate: recompute counts from rows (the running `counts` counter
+    # double-counted on resume -- prior rows were tallied into `counts` at
+    # startup AND re-tallied per processed job -- which produced the
+    # 20261130 off-by-ones, e.g. GAP 7 claimed vs 6 rows in
+    # dossier_quality_sweep.json; historical aggregate left untouched).
     rows = [json.loads(l) for l in RESULTS.read_text(encoding="utf-8").splitlines() if l.strip()]
+    counts = {}
+    for _r in rows:
+        _v = _r.get("verdict", "GAP")
+        counts[_v] = counts.get(_v, 0) + 1
     agg = {"run_id": RUN_ID, "total_usd": str(total), "counts": counts,
            "n_records": len(rows), "stopped": stopped, "records": rows}
     AGGREGATE.write_text(json.dumps(agg, ensure_ascii=False, indent=1), encoding="utf-8")

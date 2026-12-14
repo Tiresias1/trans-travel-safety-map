@@ -716,10 +716,42 @@ def build_country_user(slot_map: dict, countries: dict,
 # --------------------------------------------------------------------------- #
 
 # Generic admin-division words that are not distinctive name tokens.
+# "national" and "states" were added 2026-11-30 (see below): ordinary
+# prose vocabulary in blind dossiers, which false-flagged every record
+# under a parent/sibling carrying them (PNG "National Capital District",
+# GRL "Northeast Greenland National Park", USA "United States").
+# Directional/generic division words (north, south, ...) were already
+# here for the same reason; "national"/"states" are that class.
+# "saint" likewise: saint-name divisions are identified by the full
+# name / distinctive partner token ("Saint Mary", "Mary"), while bare
+# "Saint" is carried by many legitimate sibling/parent names (JAM/BRB/
+# KNA/ATG/DMA/SEN parishes, "Saint Kitts and Nevis").
+# "trans" likewise: the subject vocabulary itself ("trans visitors"),
+# carried as an identity token only via KEN sibling "Trans Nzoia";
+# the full sibling name and "Nzoia" still flag a true leak.
+# Proven false-positive carriers: in the 20261130 ADM1 cascade these
+# four tokens alone were the sole identity-leak problem on 36 records
+# (trans 30, national 19, Saint 14, states 16 records touched). Exact
+# focal names, distinctive tokens and ISO3 codes are unaffected.
 _NAME_STOP = frozenset({"province", "region", "district", "autonomous",
                         "north", "south", "east", "west", "central", "new",
                         "state", "city", "county", "prefecture", "governorate",
-                        "territory", "division", "proper", "island", "capital"})
+                        "territory", "division", "proper", "island", "capital",
+                        "national", "states", "saint", "trans"})
+
+# Constant renderer chrome (ADM1 template) stripped before leak gating:
+# the header literally contains "NATIONAL" and the DATA STATUS block
+# "national-level" in every dossier, so neither can be jurisdiction
+# identity. Whitespace-collapsed forms (find_identity_leaks runs on
+# clean()ed text). Mirrors the exact-string strips previously duplicated
+# in dossier_quality_rerate.py / leak_repair_adm1_20261130.py.
+_GATE_CHROME = (
+    "### PARENT NATIONAL FRAMEWORK (shared context for every dossier \u2014 no score is given)",
+    "### DATA STATUS This division's assessment is a flagged estimate "
+    "from national-level knowledge of its distinct legal system, not a "
+    "dedicated research dossier. Rate what it supports; do not treat "
+    "thin data as either safety or danger.",
+)
 
 # Manual demonym/adjective exceptions: base name token -> adjective forms.
 # Keys are lower-cased name tokens; values are the forms that must never
@@ -971,6 +1003,8 @@ def find_identity_leaks(text: str, rec_name: str, parent_name: str,
     t = clean(text)
     if not t:
         return []
+    for _chrome in _GATE_CHROME:
+        t = t.replace(_chrome, "")
     terms = (division_identity_terms(rec_name, parent_name, sibling_names)
              + country_identity_terms(parent_name, iso3))
     hits = set()

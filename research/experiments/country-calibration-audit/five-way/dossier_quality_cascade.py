@@ -91,9 +91,18 @@ def blind_gate(out, kind, rec, countries, admin1):
         leaks = H.find_identity_leaks(t, name, parent_name, iso, siblings)
         if leaks:
             problems.append(f"{kf}: identity leaks {leaks}")
-        # regex failsafe: real names / iso code must not appear in blind text
+        # regex failsafe: real names / iso code must not appear in blind text.
+        # Word-boundary matched like harness.find_identity_leaks (bare
+        # substring + case-insensitive match false-flags THA inside
+        # "that"/Thai, TUR inside "culture"/"Turkey", ROU inside
+        # "through"/"route"; bare lowercase "tha/tur/rou" prose words
+        # are not code leaks). ISO matched case-sensitively (exact
+        # uppercase word) as in the harness gate; names case-insensitively.
         for token in {name, parent_name, iso}:
-            if token and re.search(re.escape(token), t, re.I):
+            if not token:
+                continue
+            flags = 0 if token == iso else re.I
+            if re.search(rf"\b{re.escape(token)}\b", t, flags=flags):
                 problems.append(f"{kf}: regex leak-gate hit {token!r}")
     return problems
 

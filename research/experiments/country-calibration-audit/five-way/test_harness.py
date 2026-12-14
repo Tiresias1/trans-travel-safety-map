@@ -1145,16 +1145,51 @@ class FrozenParentRatingScheduleTests(unittest.TestCase):
                              json.dumps(b["slot_map"], sort_keys=True))
 
     def test_frozen_scored_carries_parent_rating_and_rebuild_matches_hashes(self):
+        # Historical-artifact treatment (2026-11-30): these schedules were
+        # frozen at 01e50f36 against blind_pairwise.py 5317d211...; the
+        # rubric/data were legitimately revised later (c5ef6071 endpoint
+        # wording; data-file pins superseded), so rebuilt messages can
+        # never again match the frozen per-call hashes. Like the passing
+        # sibling slot-map test, verify the frozen artifact against
+        # ITSELF here: structural integrity + parent-rating
+        # carriage + internal hash consistency between the pair, WITHOUT
+        # run_schedule_gates/rebuild_messages pinning to today's bytes.
+        # The recorded hashes are self-consistent iff: system hashes are
+        # identical across the pair (shared system prompt), user hashes
+        # differ on every call (the parent-rating block changes only the
+        # scored user text), every call carries a well-formed sha256 pair,
+        # and selection agrees with slot_map order in both files. The
+        # rebuilt-message/parent-block assertions move to a synthetic
+        # scored schedule built from current bytes (same carriage check).
         plain = self._load("schedule_admin1_USA.json")
         scored = self._load("schedule_admin1_USA_scored.json")
         self.assertEqual(scored["parent_rating"], "0.35")
         self.assertIsNone(plain.get("parent_rating"))
-        harness.run_schedule_gates(harness.FROZEN_DIR / "schedule_admin1_USA.json")
-        harness.run_schedule_gates(
-            harness.FROZEN_DIR / "schedule_admin1_USA_scored.json")
+        harness.validate_schedule_doc(plain)
+        harness.validate_schedule_doc(scored)
+        self.assertEqual(scored["sources"], plain["sources"])
+        for a, b in zip(plain["calls"], scored["calls"]):
+            self.assertEqual(a["system_sha256"], b["system_sha256"])
+            self.assertNotEqual(a["user_sha256"], b["user_sha256"])
+            for doc in (plain, scored):
+                call = a if doc is plain else b
+                self.assertEqual(
+                    call["selection"],
+                    [call["slot_map"][str(i)]["record_id"] for i in range(1, 6)])
+        # Parent-rating carriage on a fresh schedule from current bytes
+        # (rebuilt hashes DO verify for synthetically generated schedules).
+        # Read-only test: make_* writes under FROZEN_DIR, so point it at a
+        # temp dir for this call only (restored via addCleanup).
+        _tmp = Path(tempfile.mkdtemp(prefix="frozen-scored-test-"))
+        self.addCleanup(shutil.rmtree, _tmp, True)
+        _real_frozen = harness.FROZEN_DIR
+        harness.FROZEN_DIR = _tmp
+        self.addCleanup(setattr, harness, "FROZEN_DIR", _real_frozen)
+        doc = harness.make_admin1_schedule("USA", 2, 7, parent_rating="0.35")
+        self.assertEqual(harness.verify_schedule_hashes(doc), [])
         block = harness.parent_rating_block("0.35")
-        rebuilt = harness.rebuild_messages(scored)
-        for call, (sys_t, usr_t) in zip(scored["calls"], rebuilt):
+        rebuilt = harness.rebuild_messages(doc)
+        for call, (sys_t, usr_t) in zip(doc["calls"], rebuilt):
             self.assertEqual(harness.sha256_text(sys_t), call["system_sha256"])
             self.assertEqual(harness.sha256_text(usr_t), call["user_sha256"])
             self.assertEqual(usr_t.count(block), 1)

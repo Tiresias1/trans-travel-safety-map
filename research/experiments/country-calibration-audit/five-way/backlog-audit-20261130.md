@@ -235,3 +235,87 @@ R4/R10/R12 fixed in `6001a831` (cache `v=20261130i`):
   wording — only historical research/frozen artifacts retain it, left
   untouched. Validation: 40/40 standard tests pass (1 pre-existing drift
   warning); credential gate on staged diff zero matches.
+
+## 7. Close-out addendum (2026-11-30, code-level backlog §2a/§2b/§2c/sweep-GAP)
+
+No scores/data changed, no rerate/cascade run, no frozen schedule or
+`tools/blind_pairwise.py` edited, no cache bump (`v=20261130i` unchanged;
+no `js/`/`index.html` change).
+
+- **§2a frozen-hash test — FIXED (test-only).** Root cause as §2a: pin
+  `5317d211…` correct at `01e50f36`; legitimate revisions (`c5ef6071`
+  rubric endpoint + superseded data pins) make rebuilt-message hashes
+  permanently diverge, so `run_schedule_gates` could never pass on the
+  frozen USA pair. Converted only
+  `test_frozen_scored_carries_parent_rating_and_rebuild_matches_hashes`
+  to the sibling slot-map treatment: `validate_schedule_doc` structure,
+  `sources` equality between the pair, per-call identical
+  `system_sha256` / differing `user_sha256` (parent-rating block changes
+  only scored user text), and `selection == slot_map` order in both
+  files — i.e. the artifact verified against itself — plus the original
+  rebuilt-hash/parent-block assertions on a synthetic scored schedule
+  built from current bytes (temp `FROZEN_DIR`). Result:
+  `test_harness.py` **83 passed** (was 82 passed / 1 failed).
+  Standard suite: **40 passed** + instruments 7/7 (unchanged).
+- **§2b diversity pins — no live assertion (code untouched).**
+  `diversity_blind_sha256` is write-only at schedule-build time
+  (`harness.py` builders + one length assert in `test_harness.py:1296`);
+  nothing compares frozen pins against current `frozen/diversity/`
+  bytes. 226 mismatches remain historical/report-only (waves
+  `7e479344`, `a5c1a7a6`; three v1 schedules match `diversity-v1/`).
+  No frozen pin edited.
+- **§2c gate stop-list — FIXED (harness + cascade).** Diagnosis from
+  `runs/dossier-quality-cascade-adm1-20261130/results.jsonl` (1,163
+  rejected; generated text is not persisted, so classification is by
+  recorded problem tokens + term provenance):
+  - THA (152 occ./66 rec.), ROU (39/24), TUR (34/24): **substring false
+    positives (b)** — all hits are cascade `blind_gate` regex
+    (`re.search(re.escape(token), t, re.I)`, no word boundaries):
+    "tha" in that/Thai/Thailand, "tur" in culture/Turkey, "rou" in
+    through/route. `find_identity_leaks` never flagged them (ISO3 exact
+    uppercase word-boundary). Fix `dossier_quality_cascade.py:
+    blind_gate`: word-boundary match; ISO3 case-sensitive exact
+    uppercase (mirrors harness), names case-insensitive.
+  - trans (61/30): **(b)** — KEN sibling-token carrier ("Trans Nzoia");
+    bare "trans" is thematic prose vocabulary. Full name/"Nzoia" still
+    flag. Added `trans` to `harness._NAME_STOP`.
+  - national (55/19): **(b)+(c)** — PNG/GRL sibling carrier ("National
+    Capital District", "Northeast Greenland National Park") plus the
+    constant `PARENT NATIONAL FRAMEWORK` / DATA STATUS chrome.
+    Added `national` to `_NAME_STOP` and centralized exact chrome
+    stripping inside `find_identity_leaks` (`_GATE_CHROME`).
+  - Saint (53/14): **(b) bare-token only** — many legitimate
+    parish/parent names (JAM/BRB/KNA/ATG/DMA/SEN; "Saint Kitts and
+    Nevis"); full focal names ("Saint Mary") and partner tokens
+    ("Mary") still flag. Added `saint` to `_NAME_STOP`.
+  - states (16 rec.): **(b)** USA parent-token carrier ("United
+    States"); added `states` to `_NAME_STOP` (pattern already had
+    `state`). True leaks preserved: exact focal names, distinctive
+    tokens, ISO3 exact-uppercase word-boundary — all verified by
+    synthetic checks (name/ISO/"Trans Nzoia"/"Saint Mary" still reject;
+    bare trans/national/Saint prose and chrome blocks pass).
+  - Offline recount over the 1,163 rejected records (recorded problems
+    reclassified under the new rules; generated text not persisted, so
+    this is a token-level upper bound for the regex-ISO class):
+    **306 would now pass, 857 still reject** (273 of those carry
+    non-gate validator problems). Pass-now by class (records):
+    THA 48, trans 22, TUR 17, ROU 16, states 15, national 13.
+    Still-reject top identity tokens: municipality 14, administrative
+    10, islands 9, northern 9, novads 7 (generic carriers retained
+    deliberately — only the four proven pure-FP carriers above were
+    stopped; extending the stop-list further is a separate decision).
+    No dossier written.
+- **Sweep GAP off-by-one — FIXED (generator only).**
+  `analysis/dossier_quality_sweep.json` counts `{OK 459, THIN 258,
+  POSTURE_EXCLUDED 107, GAP 7}` vs 822 rows `{OK 453, THIN 257,
+  POSTURE_EXCLUDED 106, GAP 6}` (every verdict over-counted by resume
+  re-tally). Root cause in `dossier_quality_sweep.py`: prior rows are
+  tallied into `counts` at startup, then the aggregate re-wrote that
+  running counter instead of recounting `rows`. Fix: recompute
+  `counts` from `rows` at aggregate time. Historical aggregate and
+  ledger left untouched. (`dossier_quality_sweep_adm1.json` recounts
+  clean: 1976/687/577/1 = 3241 rows.)
+- Validation: `test_harness.py` 83/83 (403 s); standard suite 40/40 +
+  instruments 7/7; gate sanity checks above pass. Credential gate on
+  staged diff: 0 matches. Commit(s): see git log (this addendum records
+  the close-out commit hash in the follow-up "Report:" commit).
