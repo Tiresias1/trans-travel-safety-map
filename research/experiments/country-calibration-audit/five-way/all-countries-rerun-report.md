@@ -207,3 +207,44 @@ Cache tokens: `js/app.js` + `index.html` `v=20261130b` → `v=20261130c`.
   per focal); `pair-history.json` now holds all 794 iterations.
 
 Commit: (see git log; data+rerate+leak-repair lane, cache v=20261130c)
+
+## CASCADE-2 amendment — country scope (2026-12-15, partial deploy)
+
+Second cascade pass (fixed identity gate, commit 3e875a14) over the 26
+country units uncovered by the 20261130 cascade (24 rejected + IRQ/ZAF
+gap_no_json), via `CASCADE2=1 dossier_quality_cascade.py` into its own
+run dir/manifest (`dossier-quality-cascade-cascade2-20261130`,
+`dossier-quality-manifest-cascade2.json`); first-pass records untouched.
+The script's CASCADE2 cap ($10, fresh for this pass) was not approached.
+
+- Cascade: attempted 26 — written 12, rejected 11, gap_no_json 3.
+  Cost $0.0822.
+- Written: AFG, AUS, AZE, BLM, CAN, IRN, IRQ, LKA, MCO, MEX, PYF, ZAF.
+- Still uncovered (14): BLR Belarus (rejected), BMU Bermuda (rejected),
+  CUW Curaçao (rejected), FJI Fiji (rejected), FRA France
+  (gap_no_json), GRL Greenland (rejected), HND Honduras (rejected),
+  MDA Moldova (gap_no_json), MWI Malawi (rejected), PSE Palestinian
+  Territories (gap_no_json), TCA Turks and Caicos Islands (rejected),
+  TCD Chad (rejected), TTO Trinidad and Tobago (rejected), WLF Wallis
+  and Futuna (rejected).
+- Leak preflight on the 12 written (rendered dossier, chrome-stripped
+  gate + assert_user_text_clean): 0 leaks, 0 not-clean. No repair lane
+  needed.
+- Rerate (`RERATE2=1 dossier_quality_rerate.py`, own run dir/aggregate
+  `dossier_quality_rerate_cascade2.json`, fresh $10 cap): 72 calls —
+  ok 58 / rejected 14 / transport_failure 0; spend $0.3476; stopped=None.
+  All 12 fully rerated (6 pairs attempted each).
+- Sync: 12 new country finals to data/countries.json (score =
+  iterativeScore = rerate_final, provenance recorded). Cumulative
+  fully-rerated country units in this cascade lineage: 125 previously
+  written + 12 = 137 of 151 cascade-flagged; of 233 countries, the
+  cascade-uncovered remainder is the 14 named above (all other
+  countries were never cascade-flagged / already rerated in prior lanes).
+- Build/tests for this partial deploy: tools/build_data.py OK (233
+  countries, 3241 admin1 units); standard suite 40 passed;
+  test_harness.py 83 passed (747 s).
+
+ADM1 cascade-2 still running at this deploy (pid 20064); its written
+units will be leak-preflighted, rerated, synced and reported in a
+follow-up amendment. Do not judge ADM1 progress by raw result counts
+alone — aggregate/manifest of record govern.

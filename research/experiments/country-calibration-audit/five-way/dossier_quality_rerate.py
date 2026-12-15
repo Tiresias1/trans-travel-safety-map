@@ -29,6 +29,7 @@ Credential read only by provider_models.
 from __future__ import annotations
 
 import json
+import os
 import random
 import sys
 from collections import Counter
@@ -49,20 +50,33 @@ import single_rate_v4 as V4  # noqa: E402
 # priority-ordered) or "adm1:<rec_id>" (append mode for one unit).
 _ADM1 = len(sys.argv) > 1 and (sys.argv[1] == "adm1" or sys.argv[1].startswith("adm1:"))
 ADM1 = _ADM1
-RUN_ID = ("dossier-quality-rerate-adm1-20261130" if _ADM1
-          else "dossier-quality-rerate-20261130")
+# RERATE2 (CASCADE-2, 2026-12-14): rate only the units newly written by
+# the cascade-2 pass (from the cascade2 manifest), into their own run
+# dir / aggregate, so the adopted first-pass aggregates are never
+# overwritten. Seeds/partners: ADM1 from the frozen pre-sync snapshot
+# (uncovered units' live finals still equal it -- verified); country
+# from live previous finals. New pair-history starts fresh here.
+RERATE2 = os.environ.get("RERATE2") == "1"
+RUN_ID = (("dossier-quality-rerate-adm1-cascade2-20261130" if _ADM1
+           else "dossier-quality-rerate-cascade2-20261130") if RERATE2 else
+          ("dossier-quality-rerate-adm1-20261130" if _ADM1
+           else "dossier-quality-rerate-20261130"))
 RUN_DIR = HERE / "runs" / RUN_ID
 AGGREGATE = HERE / "analysis" / (
-    "dossier_quality_rerate_adm1.json" if _ADM1
-    else "dossier_quality_rerate_broader.json")
+    ("dossier_quality_rerate_adm1_cascade2.json" if _ADM1
+     else "dossier_quality_rerate_cascade2.json") if RERATE2 else
+    ("dossier_quality_rerate_adm1.json" if _ADM1
+     else "dossier_quality_rerate_broader.json"))
 # only-rec_id (append) mode never overwrites AGGREGATE: its per-call finals
 # accumulate in this separate file instead (leak-repair-20261128 guardrail).
 AGGREGATE_APPEND = HERE / "analysis" / (
     "dossier_quality_rerate_adm1_append.json" if _ADM1
     else "dossier_quality_rerate_append.json")
 MANIFEST = HERE / "research" / (
-    "dossier-quality-manifest-adm1.json" if _ADM1
-    else "dossier-quality-manifest.json")
+    ("dossier-quality-manifest-adm1-cascade2.json" if _ADM1
+     else "dossier-quality-manifest-cascade2.json") if RERATE2 else
+    ("dossier-quality-manifest-adm1.json" if _ADM1
+     else "dossier-quality-manifest.json"))
 SEED = 20261127
 REPEATS = 2
 MAX_USD_RERATE = Decimal("10.00")
@@ -124,6 +138,9 @@ def main():
     _frozen = None
     if ADM1:
         _fp = RUN_DIR / "frozen-presync.json"
+        if not _fp.exists() and RERATE2:
+            _fp = (HERE / "runs" / "dossier-quality-rerate-adm1-20261130"
+                   / "frozen-presync.json")
         if _fp.exists():
             _frozen = json.loads(_fp.read_text(encoding="utf-8"))
     def _frozen_seed(rid):

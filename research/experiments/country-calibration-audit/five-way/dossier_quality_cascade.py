@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import os
 import re
 import sys
 from decimal import Decimal
@@ -43,8 +44,18 @@ import consolidate_record as CR  # noqa: E402  (prompt + validators only)
 # argv[1] may be "adm1" (full) or "adm1:<rec_id>" (single record).
 _ADM1 = len(sys.argv) > 1 and (sys.argv[1] == "adm1" or sys.argv[1].startswith("adm1:"))
 ADM1 = _ADM1
-RUN_ID = ("dossier-quality-cascade-adm1-20261130" if _ADM1
-          else "dossier-quality-cascade-20261130")
+# CASCADE-2 (2026-12-14): second pass over cascade-uncovered units only
+# (status != "written" in the base manifest), under the fixed identity
+# gate, with its own run dir + manifest so the adopted first-pass
+# records are never overwritten. CASCADE2_MAX_USD (default 10) caps
+# this pass's spend; on cap the pass stops and the remainder stays
+# uncovered by name.
+CASCADE2 = os.environ.get("CASCADE2") == "1"
+CASCADE2_MAX_USD = Decimal(os.environ.get("CASCADE2_MAX_USD", "10"))
+RUN_ID = (("dossier-quality-cascade-adm1-cascade2-20261130" if _ADM1
+           else "dossier-quality-cascade-cascade2-20261130") if CASCADE2 else
+          ("dossier-quality-cascade-adm1-20261130" if _ADM1
+           else "dossier-quality-cascade-20261130"))
 RUN_DIR = HERE / "runs" / RUN_ID
 RESULTS = RUN_DIR / "results.jsonl"
 LOCK = RUN_DIR / "writer.lock"
@@ -52,6 +63,11 @@ SWEEP_AGG = HERE / "analysis" / (
     "dossier_quality_sweep_adm1.json" if _ADM1
     else "dossier_quality_sweep.json")
 MANIFEST = HERE / "research" / (
+    ("dossier-quality-manifest-adm1-cascade2.json" if _ADM1
+     else "dossier-quality-manifest-cascade2.json") if CASCADE2 else
+    ("dossier-quality-manifest-adm1.json" if _ADM1
+     else "dossier-quality-manifest.json"))
+BASE_MANIFEST = HERE / "research" / (
     "dossier-quality-manifest-adm1.json" if _ADM1
     else "dossier-quality-manifest.json")
 FIELDS = ("summary", "tangentialFactors", "localsOnly", "outOfScopeNotes",
@@ -173,9 +189,21 @@ def main():
         only = sys.argv[1] if len(sys.argv) > 1 else None
     if only:
         flagged = [r for r in flagged if r["rec_id"] == only]
+    if CASCADE2:
+        base = json.loads(BASE_MANIFEST.read_text(encoding="utf-8"))
+        uncovered = {m["rec_id"] for m in base.get("records", [])
+                     if m.get("status") != "written"}
+        flagged = [r for r in flagged if r["rec_id"] in uncovered]
+        print(f"cascade2 scope: uncovered={len(uncovered)} flagged={len(flagged)}", flush=True)
     done = set()
+    prior_total = Decimal("0")
     if RESULTS.exists():
-        done = {json.loads(l)["rec_id"] for l in RESULTS.read_text(encoding="utf-8").splitlines() if l.strip()}
+        for l in RESULTS.read_text(encoding="utf-8").splitlines():
+            if not l.strip():
+                continue
+            _e = json.loads(l); done.add(_e["rec_id"])
+            if _e.get("cost_usd"):
+                prior_total += Decimal(str(_e["cost_usd"]))
     countries = load_stable(H.COUNTRIES_PATH)
     admin1 = load_stable(H.ADMIN1_PATH)
     manifest = {"run_id": RUN_ID, "records": []}
@@ -185,13 +213,19 @@ def main():
         except Exception:
             pass
     man_done = {m["rec_id"] for m in manifest.get("records", [])}
-    total = Decimal("0")
+    total = prior_total
+    stopped_at_cap = None
     print(f"flagged={len(flagged)} done={len(done)}", flush=True)
     with RESULTS.open("a", encoding="utf-8") as fh:
         for entry_sweep in flagged:
             kind, rec_id = entry_sweep["kind"], entry_sweep["rec_id"]
             if rec_id in done:
                 continue
+            if CASCADE2 and total >= CASCADE2_MAX_USD:
+                stopped_at_cap = (f"CASCADE2_MAX_USD {CASCADE2_MAX_USD} reached "
+                                  f"at spend {total}")
+                print(stopped_at_cap, flush=True)
+                break
             rec = countries.get(rec_id) if kind == "country" else admin1.get(rec_id)
             if rec is None:
                 e = {"kind": kind, "rec_id": rec_id, "status": "gap_record_missing"}
@@ -270,6 +304,11 @@ def main():
                 manifest["records"].append(e); man_done.add(rec_id)
                 MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
             print(f"  {kind}:{rec_id} {e.get('name')} -> {e['status']} cost={e.get('cost_usd')} total={total}", flush=True)
+    if CASCADE2:
+        manifest["cascade2_max_usd"] = str(CASCADE2_MAX_USD)
+        manifest["cascade2_total_usd"] = str(total)
+        manifest["cascade2_stopped"] = stopped_at_cap
+        MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"DONE total_regen_usd={total}", flush=True)
     return 0
 
