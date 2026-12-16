@@ -4391,3 +4391,926 @@ iterations 8043–8046, all ok). No TFs in the rerun.
 None.
 
 Commit: 84dfda19 (data+report; this line records the data commit hash)
+
+## CASCADE-2 amendment — ADM1 scope (2026-12-16, cap-stopped partial deploy)
+
+Second cascade pass (fixed identity gate, commit 3e875a14) over the
+1,202 ADM1 units uncovered by the 20261130 cascade (1,163 rejected +
+39 gap_no_json), via `CASCADE2=1 dossier_quality_cascade.py adm1`
+(pid 20064, own run dir/manifest
+`dossier-quality-cascade-adm1-cascade2-20261130` /
+`dossier-quality-manifest-adm1-cascade2.json`); the 1,352 previously
+written units were not reprocessed. Fresh cascade cap $10 (script
+CASCADE2_MAX_USD) was not approached.
+
+### Cascade
+
+- Attempted 1,202 — written 792, rejected 397, gap_no_json 13.
+- Session/cumulative cascade spend: $2.1736 (`cascade2_total_usd`
+  2.1735891616, `cascade2_stopped=None`).
+- GAP rejected subset — all were in the uncovered scope and all five
+  were newly written: Andhra Pradesh (written; rerate partial, below),
+  North Ossetia–Alania (written + fully rerated), Gaziantep (written +
+  fully rerated), Isparta (written + fully rerated), New Hampshire
+  (written + fully rerated).
+
+### Leak preflight / repair (newly written)
+
+- Rendered-dossier gate (chrome-stripped `find_identity_leaks` +
+  `assert_user_text_clean`) on all 792 written: 787 clean, 5 failing
+  on user_text_not_clean score-bearing numerics only (Maryland,
+  Colorado, Louisiana, California, Demerara-Mahaica; no identity leaks).
+- Repair via existing reblind lane (`leak_repair_reblind.rewrite_field`,
+  mimo, one attempt per affected blind field; backup
+  `analysis/leak_repair_adm1_cascade2_backup.json`): all 5 repaired and
+  re-verified clean (0 leaks). Cost $0.0031. Scores untouched.
+
+### Rerate
+
+- `RERATE2=1 dossier_quality_rerate.py adm1` (pid 4098468, own run
+  dir/aggregate `dossier_quality_rerate_adm1_cascade2.json`, frozen
+  pre-sync seeds/partners, fresh $10 cap): cap-stopped cleanly at
+  2,135 iterations (1–2135 sequential) of 4,742 scheduled —
+  ok 1,867 / rejected 268 / transport_failure 0 (TF=0 verified in the
+  adopted aggregate; no strip/rerun needed).
+- Session spend $10.0014 (`total_usd` 10.0014432065; stopped=
+  MAX_USD_RERATE fresh cap). Per-unit: 792 scheduled, 356 fully
+  rerated, 436 partial/uncovered at cap.
+
+### Sync / cumulative
+
+- Synced: 356 new ADM1 finals to data/admin1.json (score =
+  iterativeScore = rerate_final, band re-derived, provenance
+  recorded). Partial/cap-uncovered units keep previous finals.
+- Cumulative fully rerated ADM1: 1,352 previously written +
+  356 cascade-2 = 1,708 of 3,241 ADM1 units (in the cascade lineage:
+  1,708 of 2,554 flagged; 846 of the 1,202 cascade-2 scope remain
+  uncovered — 410 cascade rejected/gap + 436 rerate-partial, named below).
+- Country scope was deployed earlier (c7631f11): 12 new finals;
+  country cumulative fully rerated 137 of 233 (cascade-uncovered
+  remainder 14 named in all-countries-rerun-report.md).
+
+### Cost (ADM1 scope this pass)
+
+- Cascade $2.1736 + leak repair $0.0031 + rerate $10.0014 = $12.1781
+  (cascade under its fresh $10 cap; rerate at its fresh $10 cap).
+
+### Build / tests / deploy
+
+- tools/build_data.py → OK (233 countries, 3241 admin1 units).
+- Standard suite: 40 passed. test_harness.py: 83 passed (553 s).
+- Cache: v=20261130j → v=20261130k (js/app.js, index.html).
+- Credential gate on staged diff and auto-deploy: see commit log.
+
+### Still uncovered by name — cascade rejected/gap (410)
+
+- Nimruz (AFG) [12653393B2934199951965] — cascade rejected
+- Nuristan (AFG) [12653393B50755551382850] — cascade rejected
+- Panjshir (AFG) [12653393B47875238778335] — cascade rejected
+- Korçë (ALB) [10019604B11091570243697] — cascade rejected
+- Ras al-Khaimah (ARE) [86790563B13183784590468] — cascade rejected
+- Shirak (ARM) [6114869B14983463018500] — cascade rejected
+- Saint John (ATG) [74100532B54588500691901] — cascade rejected
+- Saint Mary (ATG) [74100532B19516932260818] — cascade rejected
+- Saint Philip (ATG) [74100532B52002127383103] — cascade rejected
+- Queensland (AUS) [82085004B13995298844162] — cascade rejected
+- Western Australia (AUS) [82085004B93533858076668] — cascade rejected
+- Contiguous Azerbaijan (AZE) [63332228B70486487350611] — cascade rejected
+- Cankuzo (BDI) [87207978B60812330206497] — cascade rejected
+- Cibitoke (BDI) [87207978B68487327478732] — cascade rejected
+- Muramvya (BDI) [87207978B78895752231307] — cascade rejected
+- Muyinga (BDI) [87207978B26491438187770] — cascade rejected
+- Mwaro (BDI) [87207978B17615748265547] — cascade rejected
+- Ngozi (BDI) [87207978B61642532121810] — cascade rejected
+- Rutana (BDI) [87207978B60452886876050] — cascade rejected
+- Zou (BEN) [11314189B15837635829289] — cascade rejected
+- Centre (BFA) [92566538B14190085014946] — cascade rejected
+- Centre-Nord (BFA) [92566538B59117792838125] — cascade rejected
+- Khulna (BGD) [32408957B3859287816056] — cascade rejected
+- Rangpur (BGD) [32408957B77489436868882] — cascade rejected
+- Blagoevgrad (BGR) [22928101B16069235588997] — cascade rejected
+- Haskovo (BGR) [22928101B79406413645892] — cascade rejected
+- Acklins (BHS) [57655419B62229097939124] — cascade rejected
+- City of Freeport (BHS) [57655419B78426284582077] — cascade rejected
+- Crooked Island (BHS) [57655419B45053914770402] — cascade rejected
+- Inagua (BHS) [57655419B81962321006014] — cascade rejected
+- Long Island (BHS) [57655419B2318826838910] — cascade gap_no_json
+- Mangrove Cay (BHS) [57655419B49483307836090] — cascade rejected
+- Mayaguana (BHS) [57655419B31239819863643] — cascade rejected
+- North Eleuthera (BHS) [57655419B2538538242492] — cascade rejected
+- San Salvador (BHS) [57655419B6447054147513] — cascade rejected
+- South Eleuthera (BHS) [57655419B57652232258076] — cascade rejected
+- West Grand Bahama (BHS) [57655419B65085412826087] — cascade rejected
+- Cayo (BLZ) [66346737B25506523624111] — cascade rejected
+- Stann Creek (BLZ) [66346737B48775360277934] — cascade rejected
+- Mato Grosso do Sul (BRA) [14911670B40722526455680] — cascade rejected
+- Rio Grande do Sul (BRA) [14911670B68448774564157] — cascade rejected
+- Santa Catarina (BRA) [14911670B90188072957077] — cascade rejected
+- Saint James (BRB) [18249212B3001356606985] — cascade rejected
+- Saint Joseph (BRB) [18249212B83249722744294] — cascade rejected
+- Saint Peter (BRB) [18249212B80874946619424] — cascade rejected
+- Saint Philip (BRB) [18249212B1074587975674] — cascade rejected
+- Saint Thomas (BRB) [18249212B6474479975640] — cascade rejected
+- Belait (BRN) [89281809B69825435871977] — cascade rejected
+- Trongsa (BTN) [66845921B42953625422300] — cascade rejected
+- Lobaye (CAF) [63714938B21760912511834] — cascade rejected
+- Vakaga (CAF) [63714938B35477763827744] — cascade rejected
+- Newfoundland and Labrador (CAN) [82249235B96958463903898] — cascade rejected
+- Nova Scotia (CAN) [82249235B69645938038492] — cascade rejected
+- Ontario (CAN) [82249235B66370767641120] — cascade rejected
+- Saskatchewan (CAN) [82249235B71336988791422] — cascade rejected
+- Neuchâtel (CHE) [70761945B64873726514121] — cascade rejected
+- Solothurn (CHE) [70761945B36749553910786] — cascade rejected
+- Thurgau (CHE) [70761945B73326014959541] — cascade rejected
+- Zug (CHE) [70761945B70106229378933] — cascade rejected
+- Beijing Municipality (CHN) [43563684B17418114845297] — cascade rejected
+- Chongqing Municipality (CHN) [43563684B97743196909507] — cascade rejected
+- Henan Province (CHN) [43563684B96917371447908] — cascade rejected
+- Macau Special Administrative Region (CHN) [43563684B97104103456250] — cascade rejected
+- Qinghai Province (CHN) [43563684B46172434476792] — cascade rejected
+- Shandong Province (CHN) [43563684B58995436924100] — cascade rejected
+- Shanghai Municipality (CHN) [43563684B32591653033375] — cascade rejected
+- Taiwan Province (CHN) [43563684B32372453033755] — cascade rejected
+- Far North (CMR) [27767025B65184844379073] — cascade rejected
+- Littoral (CMR) [27767025B72594666306589] — cascade rejected
+- North (CMR) [27767025B7666404469333] — cascade rejected
+- South (CMR) [27767025B67924123829422] — cascade rejected
+- Ituri (COD) [28894549B71118016098951] — cascade rejected
+- Lomami (COD) [28894549B21546057795066] — cascade rejected
+- Lower Uele (COD) [28894549B47695765788779] — cascade rejected
+- North Kivu (COD) [28894549B19306184040235] — cascade rejected
+- Tshuapa (COD) [28894549B79800095019512] — cascade rejected
+- Cuvette (COG) [67827341B35635210457277] — cascade rejected
+- Niari (COG) [67827341B58284401685335] — cascade rejected
+- Boa Vista (CPV) [35879248B70460974689380] — cascade rejected
+- Brava (CPV) [35879248B86099575470036] — cascade rejected
+- Mosteiros (CPV) [35879248B60508126620075] — cascade rejected
+- Ribeira Brava (CPV) [35879248B49995424745322] — cascade rejected
+- São Lourenço dos Órgãos (CPV) [35879248B32254847060203] — cascade rejected
+- São Salvador do Mundo (CPV) [35879248B8506465148242] — cascade rejected
+- Provincia Heredia (CRI) [80129987B30917059240714] — cascade rejected
+- Provincia Puntarenas (CRI) [80129987B82779638600484] — cascade rejected
+- Larnaca (CYP) [96831152B734989497708] — cascade rejected
+- Královéhradecký kraj (CZE) [73172107B56271871797203] — cascade rejected
+- Olomoucký kraj (CZE) [73172107B12746720248776] — cascade rejected
+- Obock (DJI) [25444519B8926294731251] — cascade rejected
+- Saint Joseph (DMA) [96108325B74916276227315] — cascade rejected
+- Nordjylland (DNK) [84455774B84842167963849] — cascade rejected
+- Syddanmark (DNK) [84455774B68755790009873] — cascade rejected
+- Bahoruco (DOM) [93820187B31673622475180] — cascade rejected
+- Barahona (DOM) [93820187B41996677752574] — cascade rejected
+- Hato Mayor (DOM) [93820187B87609756624505] — cascade rejected
+- Hermanas (DOM) [93820187B43347843561572] — cascade rejected
+- La Altagracia (DOM) [93820187B39859379805868] — cascade rejected
+- La Estrelleta (DOM) [93820187B70498401931302] — cascade rejected
+- María Trinidad Sánchez (DOM) [93820187B48662055256445] — cascade rejected
+- San Cristóbal (DOM) [93820187B84794649626527] — cascade rejected
+- San Juan (DOM) [93820187B64803831351041] — cascade rejected
+- Santiago (DOM) [93820187B32752500382745] — cascade rejected
+- Santiago Rodríguez (DOM) [93820187B63902544885096] — cascade rejected
+- Santo Domingo (DOM) [93820187B48877163432622] — cascade rejected
+- Valverde (DOM) [93820187B40154216120461] — cascade rejected
+- Naâma (DZA) [43142294B58874984978475] — cascade rejected
+- Tizi Ouzou (DZA) [43142294B98309179755088] — cascade rejected
+- Azuay (ECU) [780006B24339224838979] — cascade rejected
+- Cotopaxi (ECU) [780006B34708550650195] — cascade rejected
+- Esmeraldas (ECU) [780006B31400562589266] — cascade rejected
+- Galápagos (ECU) [780006B54205469685650] — cascade rejected
+- Imbabura (ECU) [780006B18414364413556] — cascade rejected
+- Napo (ECU) [780006B95371609522575] — cascade rejected
+- Pichincha (ECU) [780006B44300629339188] — cascade rejected
+- Santa Elena (ECU) [780006B15798287521285] — cascade rejected
+- Kafr el-Sheikh Governorate (EGY) [46179711B94393740490008] — cascade rejected
+- Qena Governorate (EGY) [46179711B60822011452178] — cascade rejected
+- Lääne-Viru maakond (EST) [21999144B8345617572164] — cascade rejected
+- Pärnu maakond (EST) [21999144B29728943841955] — cascade rejected
+- Võru maakond (EST) [21999144B65356680713058] — cascade rejected
+- Dire Dawa (ETH) [75662566B22109266514860] — cascade gap_no_json
+- Kainuu (FIN) [49019192B44835655910893] — cascade rejected
+- North Karelia (FIN) [49019192B73736336897537] — cascade rejected
+- Satakunta (FIN) [49019192B88711432523249] — cascade rejected
+- Tavastia Proper (FIN) [49019192B65986062820565] — cascade rejected
+- Bourgogne-Franche-Comté (FRA) [19338628B30439183828151] — cascade rejected
+- Hauts-de-France (FRA) [19338628B36302232233914] — cascade rejected
+- Île-de-France (FRA) [19338628B22645672383103] — cascade rejected
+- Ogooué-Ivindo	 (GAB) [98808126B66499753932145] — cascade rejected
+- England (GBR) [14339913B95766344400054] — cascade rejected
+- Shida Kartli (GEO) [13066534B94010522959464] — cascade rejected
+- Savannah Region (GHA) [69750345B26994269439887] — cascade rejected
+- Kuntaur (GMB) [31243875B86283726287100] — cascade rejected
+- Saint David (GRD) [93511190B20758743929628] — cascade rejected
+- Avannaata (GRL) [42512837B56880650870693] — cascade rejected
+- Northeast Greenland National Park (GRL) [42512837B15316814347491] — cascade rejected
+- Qeqqata (GRL) [42512837B89373787162082] — cascade rejected
+- Chimaltenango (GTM) [53557124B66453733615856] — cascade rejected
+- Quetzaltenango (GTM) [53557124B53470403358651] — cascade rejected
+- San Marcos (GTM) [53557124B78398693011322] — cascade rejected
+- Totonicapán (GTM) [53557124B40850127361414] — cascade rejected
+- Essequibo Islands-West Demerara (GUY) [73500413B61038187736836] — cascade rejected
+- Colón (HND) [10453824B27729717308702] — cascade rejected
+- Copán (HND) [10453824B73363653217090] — cascade rejected
+- La Paz (HND) [10453824B11843061934635] — cascade rejected
+- Varaždin (HRV) [27960609B77748153160451] — cascade rejected
+- Vukovar-Syrmia (HRV) [27960609B91393345169260] — cascade rejected
+- Sud Department (HTI) [49955354B58932724679351] — cascade rejected
+- Baranya (HUN) [22733592B86637050333024] — cascade rejected
+- Bács-Kiskun (HUN) [22733592B34864686161966] — cascade rejected
+- Békés (HUN) [22733592B23182986205710] — cascade rejected
+- Hajdú-Bihar (HUN) [22733592B65065142275382] — cascade rejected
+- Komárom-Esztergom (HUN) [22733592B67277482146773] — cascade rejected
+- Veszprém (HUN) [22733592B83106366455538] — cascade rejected
+- Zala (HUN) [22733592B73257172814754] — cascade rejected
+- Jammu and Kashmīr (IND) [1811400B42025667129192] — cascade rejected
+- Gilan (IRN) [17685810B84447356108506] — cascade rejected
+- Razavi Khorasan (IRN) [17685810B98247647047819] — cascade rejected
+- Saint Mary (JAM) [11528761B1553841374990] — cascade rejected
+- Fukuoka Prefecture (JPN) [47310658B84955483384411] — cascade rejected
+- Hyogo Prefecture (JPN) [47310658B99690886618857] — cascade rejected
+- Saitama (JPN) [47310658B92659408322453] — cascade rejected
+- Shiga (JPN) [47310658B66619598690773] — cascade rejected
+- Pavlodar Region (KAZ) [16772668B56556955248260] — cascade rejected
+- Bungoma (KEN) [32016919B68325359473156] — cascade rejected
+- Embu (KEN) [32016919B43560273720920] — cascade rejected
+- Kajiado (KEN) [32016919B31527762068828] — cascade rejected
+- Kiambu (KEN) [32016919B11020559484650] — cascade rejected
+- Kirinyaga (KEN) [32016919B58720683486854] — cascade rejected
+- Kwale (KEN) [32016919B50438423394723] — cascade rejected
+- Murang'a (KEN) [32016919B92229445677015] — cascade rejected
+- Nyamira (KEN) [32016919B45734544235065] — cascade gap_no_json
+- Samburu (KEN) [32016919B77230315601578] — cascade rejected
+- Siaya (KEN) [32016919B12007380424127] — cascade rejected
+- Tana River (KEN) [32016919B56782604912852] — cascade rejected
+- Tharaka (KEN) [32016919B40030396675644] — cascade rejected
+- West Pokot (KEN) [32016919B96045830258165] — cascade rejected
+- Kampong Speu (KHM) [37992800B46036584412355] — cascade rejected
+- Koh Kong (KHM) [37992800B81044157598883] — cascade rejected
+- Ratanakiri Province (KHM) [37992800B4485162085463] — cascade rejected
+- Christ Church Nichola Town (KNA) [52472329B57902249562742] — cascade rejected
+- Saint Anne Sandy Point (KNA) [52472329B96254136738283] — cascade rejected
+- Saint George Basseterre (KNA) [52472329B55778484611891] — cascade rejected
+- Saint John Capisterre (KNA) [52472329B65639645183115] — cascade rejected
+- Saint John Figtree (KNA) [52472329B19766585583682] — cascade rejected
+- Saint Mary Cayon (KNA) [52472329B33043462803625] — cascade rejected
+- Saint Paul Capisterre (KNA) [52472329B35296791475509] — cascade rejected
+- Saint Paul Charlestown (KNA) [52472329B33869241417022] — cascade rejected
+- Saint Thomas Lowland (KNA) [52472329B68765441097226] — cascade rejected
+- Saint Thomas Middle Island (KNA) [52472329B72200716330993] — cascade gap_no_json
+- Bong (LBR) [1627179B61083292869492] — cascade rejected
+- Nimba (LBR) [1627179B84371361469065] — cascade rejected
+- Ajdabiya (LBY) [10800210B39782956615971] — cascade rejected
+- Al Butnan (LBY) [10800210B28216506156245] — cascade rejected
+- Al Jufrah (LBY) [10800210B94224648391824] — cascade rejected
+- Al Qubbah (LBY) [10800210B44488917334986] — cascade rejected
+- Surt (LBY) [10800210B41812565387288] — cascade rejected
+- Canaries (LCA) [63095687B90177859016877] — cascade gap_no_json
+- Vieux Fort (LCA) [63095687B63570319440385] — cascade rejected
+- Triesen (LIE) [41692755B66371769109520] — cascade rejected
+- Eastern Province (LKA) [99731895B51072878877669] — cascade rejected
+- North Western Province (LKA) [99731895B5260290378804] — cascade rejected
+- Northern Province (LKA) [99731895B93054189817547] — cascade rejected
+- Panevezys County (LTU) [39236102B83915359981162] — cascade rejected
+- Canton Echternach (LUX) [76397094B75044033408583] — cascade rejected
+- Canton Grevenmacher (LUX) [76397094B81286574502905] — cascade gap_no_json
+- Ludzas novads (LVA) [71098776B32517746264485] — cascade rejected
+- Ropažu novads (LVA) [71098776B49730814014776] — cascade rejected
+- Oriental (MAR) [70788906B40056535803135] — cascade rejected
+- Souss-Massa (MAR) [70788906B1820144472977] — cascade rejected
+- Dubasari (MDA) [25212430B37177221829666] — cascade rejected
+- Floresti (MDA) [25212430B38040597710669] — cascade rejected
+- Soldanesti (MDA) [25212430B52468939139965] — cascade rejected
+- Androy (MDG) [27540722B38453733722382] — cascade rejected
+- Betsiboka (MDG) [27540722B63964985004787] — cascade rejected
+- Bongolava (MDG) [27540722B68546220644411] — cascade rejected
+- Faafu (MDV) [51498476B50236467063056] — cascade rejected
+- Raa (MDV) [51498476B18155918690693] — cascade rejected
+- Aur (MHL) [77969171B77738089577037] — cascade rejected
+- Southwest (MKD) [19869673B24262378327284] — cascade rejected
+- Birgu (MLT) [83640313B14397888835877] — cascade rejected
+- Birkirkara (MLT) [83640313B10359673671978] — cascade rejected
+- Ghasri (MLT) [83640313B97822985297737] — cascade rejected
+- Gudja (MLT) [83640313B29565670809924] — cascade rejected
+- Siġġiewi (MLT) [83640313B83137316861428] — cascade rejected
+- Swieqi (MLT) [83640313B16668515866528] — cascade rejected
+- Xewkija (MLT) [83640313B46186135646579] — cascade rejected
+- Żejtun (MLT) [83640313B88881158567089] — cascade rejected
+- Berane Municipality (MNE) [59799669B93779420845023] — cascade rejected
+- Budva Municipality (MNE) [59799669B20110685483927] — cascade rejected
+- Danilovgrad Municipality (MNE) [59799669B12564288388297] — cascade rejected
+- Kolašin Municipality (MNE) [59799669B48420505719641] — cascade rejected
+- Kotor Municipality (MNE) [59799669B80293643035426] — cascade rejected
+- Petnjica Municipality (MNE) [59799669B78864851615199] — cascade rejected
+- Podgorica Municipality (MNE) [59799669B20319020653405] — cascade rejected
+- Tivat Municipality (MNE) [59799669B7591395216485] — cascade rejected
+- Žabljak Municipality (MNE) [59799669B41052051546873] — cascade rejected
+- Bulgan (MNG) [14279143B49613281560709] — cascade rejected
+- Dornod (MNG) [14279143B35762276870520] — cascade rejected
+- Inhambane (MOZ) [27363107B61969177237563] — cascade rejected
+- Niassa (MOZ) [27363107B36451567951769] — cascade rejected
+- Hodh ech Chargui (MRT) [64602211B22115476481884] — cascade rejected
+- Black River (MUS) [65221844B99203907341133] — cascade rejected
+- Savanne (MUS) [65221844B93866494923153] — cascade rejected
+- St. Brandon (MUS) [65221844B12885462064369] — cascade rejected
+- Hardap (NAM) [33880854B64734184432756] — cascade rejected
+- Khomas (NAM) [33880854B65893852220593] — cascade rejected
+- Dossa (NER) [87150794B47488127174201] — cascade rejected
+- Niamey (NER) [87150794B29979307394387] — cascade gap_no_json
+- Tahoua/Agadez (NER) [87150794B58281898249288] — cascade rejected
+- Delta (NGA) [27671186B69086015704361] — cascade rejected
+- Niger (NGA) [27671186B79778155682183] — cascade gap_no_json
+- Rivers (NGA) [27671186B95832466049157] — cascade rejected
+- Sokoto (NGA) [27671186B99510750195830] — cascade rejected
+- Carazo (NIC) [94367503B26309730772905] — cascade rejected
+- Jinotega (Departamento) (NIC) [94367503B48061873039178] — cascade rejected
+- Managua (NIC) [94367503B81766766698586] — cascade rejected
+- Matagalpa (Departemento) (NIC) [94367503B41972548719200] — cascade rejected
+- Rivas (NIC) [94367503B70144399425035] — cascade rejected
+- South Atlantic Autonomous Region (NIC) [94367503B33867790321270] — cascade rejected
+- Liku (NIU) [93272968B39016058610074] — cascade rejected
+- Tuapa (NIU) [93272968B79995440519868] — cascade rejected
+- Vaiea (NIU) [93272968B84240109118138] — cascade rejected
+- Agder (NOR) [71437522B35395315697437] — cascade rejected
+- Rogaland (NOR) [71437522B34429177417176] — cascade rejected
+- Trøndelag (NOR) [71437522B86105181076448] — cascade rejected
+- Lumbini (NPL) [38925275B41812398098692] — cascade rejected
+- Manawatu-Wanganui Region (NZL) [40311993B31372788647917] — cascade rejected
+- Nelson Region (NZL) [40311993B93133537770676] — cascade rejected
+- Southland Region (NZL) [40311993B33496206587618] — cascade rejected
+- Taranaki Region (NZL) [40311993B7212192632593] — cascade rejected
+- West Coast Region (NZL) [40311993B79805700367517] — cascade rejected
+- Ad Dakhiliyah (OMN) [34121849B25434331600406] — cascade rejected
+- Al Batinah (OMN) [34121849B71010913728332] — cascade rejected
+- Comarca Emberá-Wounaan (PAN) [82927092B81098200763462] — cascade rejected
+- Comarca Guna Yala (PAN) [82927092B30537193423783] — cascade rejected
+- Provincia de Coclé (PAN) [82927092B90628020941788] — cascade rejected
+- Ica (PER) [1875124B25343038633883] — cascade rejected
+- Moquegua (PER) [1875124B48847835594727] — cascade rejected
+- Piura (PER) [1875124B64829338827261] — cascade rejected
+- Angaur (PLW) [51375826B68373509078236] — cascade rejected
+- Ngaraard (PLW) [51375826B48991434772650] — cascade rejected
+- Ngarchelong (PLW) [51375826B16617280953256] — cascade rejected
+- Chimbu (Simbu) Province (PNG) [602756B7407698878652] — cascade rejected
+- Eastern Highlands Province (PNG) [602756B92248307115505] — cascade gap_no_json
+- Enga Province (PNG) [602756B18903489245073] — cascade rejected
+- Hela Province (PNG) [602756B92146969266961] — cascade rejected
+- Milne Bay Province (PNG) [602756B70880514631076] — cascade rejected
+- National Capital District (PNG) [602756B89852769449867] — cascade rejected
+- Northern (Oro) Province (PNG) [602756B63375710548767] — cascade rejected
+- Western Province (PNG) [602756B48983107143165] — cascade rejected
+- Greater Poland Voivodeship (POL) [17162690B71775569625336] — cascade rejected
+- Puerto Rico (PRI) [66186276B86072070009793] — cascade rejected
+- BEJA (PRT) [24955722B69535494870966] — cascade rejected
+- BRAGA (PRT) [24955722B56624562889325] — cascade rejected
+- COIMBRA (PRT) [24955722B78831183552196] — cascade rejected
+- Al Sheehaniya (QAT) [59647477B8883927479068] — cascade rejected
+- Al Wakra (QAT) [59647477B6455548774572] — cascade rejected
+- ALBA (ROU) [36066543B89779678405362] — cascade rejected
+- ARAD (ROU) [36066543B54316219236217] — cascade rejected
+- BRAILA (ROU) [36066543B36343129004237] — cascade rejected
+- COVASNA (ROU) [36066543B24619858626166] — cascade rejected
+- GIURGIU (ROU) [36066543B2949768471564] — cascade rejected
+- HARGHITA (ROU) [36066543B14518908529982] — cascade rejected
+- SATU MARE (ROU) [36066543B37248446823778] — cascade rejected
+- TELEORMAN (ROU) [36066543B97406375074903] — cascade rejected
+- Kabardino-Balkaria (RUS) [28173009B46612801043871] — cascade rejected
+- Republic of Mordovia (RUS) [28173009B16834140201491] — cascade rejected
+- Hayel Region (SAU) [25081817B30843703179747] — cascade rejected
+- South Darfur (SDN) [86620642B33888251991816] — cascade rejected
+- Sedhiou (SEN) [71046170B19178449543377] — cascade rejected
+- NORTH REGION (SGP) [49756563B73572011151336] — cascade rejected
+- Capital Territory (Honiara) (SLB) [17018030B49873759306190] — cascade rejected
+- Central (SLB) [17018030B21762340724861] — cascade rejected
+- Temotu (SLB) [17018030B19935783635883] — cascade rejected
+- Western (SLB) [17018030B8659224027401] — cascade rejected
+- Departamento de Chalatenango (SLV) [98794003B29721732456698] — cascade rejected
+- Bakool (SOM) [83879307B58207540839705] — cascade rejected
+- Sanaag (SOM) [83879307B13610404434600] — cascade rejected
+- Togdheer (SOM) [83879307B67680758004346] — cascade rejected
+- Nisava District (SRB) [41074048B35657283611645] — cascade rejected
+- North Banat District (SRB) [41074048B51566569224291] — cascade rejected
+- Marowijne (SUR) [93550828B14879660189767] — cascade rejected
+- Sipaliwini (SUR) [93550828B83086528091097] — cascade rejected
+- Region of Nitra (SVK) [25762395B46915118171536] — cascade rejected
+- Manzini (SWZ) [75366066B3567364273406] — cascade rejected
+- Anse Boile (SYC) [4304713B33324691861484] — cascade rejected
+- Au Cap (SYC) [4304713B21107318630465] — cascade rejected
+- Baie Lazar (SYC) [4304713B38530476923333] — cascade rejected
+- Beau Vallo (SYC) [4304713B88598061182448] — cascade rejected
+- Cascade (SYC) [4304713B24501722208733] — cascade rejected
+- Chari-Baguirmi (TCD) [23847190B26801534542350] — cascade rejected
+- Kanem (TCD) [23847190B36105987279194] — cascade rejected
+- Ang Thong Province (THA) [36821470B13392591504269] — cascade rejected
+- Nakhon Nayok Province (THA) [36821470B61535785460971] — cascade rejected
+- Nakhon Phanom Province (THA) [36821470B33387239802611] — cascade rejected
+- Nakhon Ratchasima Province (THA) [36821470B25997690360286] — cascade rejected
+- Narathiwat Province (THA) [36821470B28924551841133] — cascade rejected
+- Prachin Buri Province (THA) [36821470B81436549800024] — cascade rejected
+- Prachuap Khiri Khan Province (THA) [36821470B69255687394343] — cascade rejected
+- Rayong Province (THA) [36821470B65269516307076] — cascade rejected
+- Roi Et Province (THA) [36821470B96343765829948] — cascade rejected
+- Sing Buri Province (THA) [36821470B69138836783186] — cascade rejected
+- Surat Thani Province (THA) [36821470B94320894939793] — cascade rejected
+- Trang Province (THA) [36821470B70022128015779] — cascade rejected
+- Udon Thani Province (THA) [36821470B31576844110237] — cascade rejected
+- Yasothon Province (THA) [36821470B86493246441872] — cascade rejected
+- Ainaro (TLS) [58719522B96669271034989] — cascade rejected
+- Ha'apai (TON) [12702645B14719640472686] — cascade rejected
+- Diego Martin (TTO) [22272344B56659955629338] — cascade rejected
+- Princes Town (TTO) [22272344B24277435757602] — cascade rejected
+- Rio Claro-Mayaro (TTO) [22272344B97643437657922] — cascade rejected
+- San Fernando (TTO) [22272344B37363472324960] — cascade rejected
+- Ariana (TUN) [13205935B58390004509121] — cascade rejected
+- Ben Arous (TUN) [13205935B75715054307065] — cascade rejected
+- El Kef (TUN) [13205935B49538157477352] — cascade rejected
+- Monastir (TUN) [13205935B50453639335401] — cascade rejected
+- Adana (TUR) [25984515B95172477822815] — cascade rejected
+- Erzincan (TUR) [25984515B21238382887484] — cascade rejected
+- Kütahya (TUR) [25984515B47044460443496] — cascade rejected
+- Muş (TUR) [25984515B88478081264350] — cascade rejected
+- Rize (TUR) [25984515B47778459062669] — cascade rejected
+- Sakarya (TUR) [25984515B30494634933389] — cascade rejected
+- Yalova (TUR) [25984515B60423683749854] — cascade rejected
+- Çorum (TUR) [25984515B57743432888015] — cascade rejected
+- Niutao (TUV) [17741764B1294645335794] — cascade rejected
+- Nantou County (TWN) [90331920B80042697765976] — cascade rejected
+- Kagera (TZA) [36957248B48065738140082] — cascade rejected
+- Manyara (TZA) [36957248B99133684808243] — cascade rejected
+- Mwanza (TZA) [36957248B97200142584881] — cascade rejected
+- Njombe (TZA) [36957248B16645806994912] — cascade rejected
+- Rukwa (TZA) [36957248B68200678446738] — cascade rejected
+- South Pemba (TZA) [36957248B25003810903493] — cascade rejected
+- Zanzibar Urban/West (TZA) [36957248B66874645654546] — cascade rejected
+- Cherkasy Oblast (UKR) [14850775B95678810793770] — cascade rejected
+- Chernivtsi Oblast (UKR) [14850775B35593196550103] — cascade rejected
+- Kherson Oblast (UKR) [14850775B65901307765467] — cascade rejected
+- Cerro Largo (URY) [27058087B72518212949854] — cascade rejected
+- Durazno (URY) [27058087B99783771080652] — cascade rejected
+- Salto (URY) [27058087B51474914010310] — cascade rejected
+- San José (URY) [27058087B9919519605551] — cascade rejected
+- Florida (USA) [66186276B65591139260314] — cascade gap_no_json
+- Indiana (USA) [66186276B82803899326534] — cascade gap_no_json
+- Massachusetts (USA) [66186276B15934532614691] — cascade rejected
+- Missouri (USA) [66186276B13694661525286] — cascade rejected
+- Ohio (USA) [66186276B76680759932915] — cascade rejected
+- Saint Patrick (VCT) [94954027B24043744256815] — cascade rejected
+- Anzoátegui (VEN) [42786344B73501178505024] — cascade rejected
+- Aragua (VEN) [42786344B2655295482970] — cascade rejected
+- Delta Amacuro (VEN) [42786344B20573203446638] — cascade gap_no_json
+- British Virgin Islands (VGB) [SYN-VGB] — cascade rejected
+- Bình Dương (VNM) [63759600B4649941622975] — cascade rejected
+- Bình Định (VNM) [63759600B9901642676381] — cascade rejected
+- Bắc Giang (VNM) [63759600B37262939240335] — cascade rejected
+- Cà Mau (VNM) [63759600B81181225404594] — cascade rejected
+- Ho Chi Minh (VNM) [63759600B80663352659785] — cascade gap_no_json
+- Hà Tĩnh (VNM) [63759600B52412632417993] — cascade rejected
+- Quảng Nam (VNM) [63759600B74453713760270] — cascade rejected
+- Thái Nguyên (VNM) [63759600B68663063324919] — cascade rejected
+- Torba (VUT) [32282491B8417950609019] — cascade rejected
+- Wallis and Futuna Islands (WLF) [SYN-WLF] — cascade rejected
+- Gaga'ifomauga (WSM) [40696546B1701315009328] — cascade rejected
+- Palauli (WSM) [40696546B72194673836531] — cascade rejected
+- Abyan Governorate (YEM) [18629408B92684990065302] — cascade rejected
+- Al Hudaydah Governorate (YEM) [18629408B71394624267216] — cascade rejected
+- Central (ZMB) [6923714B60407914126357] — cascade rejected
+- Muchinga (ZMB) [6923714B61233419501629] — cascade rejected
+- Harare (ZWE) [88200057B87996012089813] — cascade rejected
+- Midlands (ZWE) [88200057B27236199640876] — cascade rejected
+### Still uncovered by name — rerate partial at cap (436; previous final kept)
+
+- Bamyan (AFG) [12653393B40451261903281] — rerate pairs 0/6, ok 0
+- Ghanzi (AFG) [12653393B29313712249365] — rerate pairs 0/6, ok 0
+- Logar (AFG) [12653393B769191277822] — rerate pairs 0/6, ok 0
+- Paktika (AFG) [12653393B93572570471663] — rerate pairs 0/6, ok 0
+- Luanda (AGO) [26408823B17220104796328] — rerate pairs 0/6, ok 0
+- Andorra la Vella (AND) [23515209B24107209170284] — rerate pairs 0/6, ok 0
+- Escaldes-Engordany (AND) [23515209B43580600008856] — rerate pairs 0/6, ok 0
+- Lori (ARM) [6114869B99267739496878] — rerate pairs 0/6, ok 0
+- New South Wales (AUS) [82085004B21656044714531] — rerate pairs 0/6, ok 0
+- Kärnten (AUT) [97560089B55365172259742] — rerate pairs 0/6, ok 0
+- Salzburg (AUT) [97560089B65158936715310] — rerate pairs 0/6, ok 0
+- Steiermark (AUT) [97560089B87855108402029] — rerate pairs 0/6, ok 0
+- Vorarlberg (AUT) [97560089B20931628540879] — rerate pairs 0/6, ok 0
+- Brussels Hoofdstedelijk (BEL) [27649430B17719898407236] — rerate pairs 0/6, ok 0
+- Wallonne Gewest (BEL) [27649430B38670918582344] — rerate pairs 0/6, ok 0
+- Cascades (BFA) [92566538B65696039363280] — rerate pairs 0/6, ok 0
+- Centre-Est (BFA) [92566538B37033565003987] — rerate pairs 0/6, ok 0
+- Est (BFA) [92566538B57532963969301] — rerate pairs 0/6, ok 0
+- Barisal (BGD) [32408957B31852228482374] — rerate pairs 0/6, ok 0
+- Chittagong (BGD) [32408957B94023193097291] — rerate pairs 0/6, ok 0
+- Rajshani (BGD) [32408957B27409320841034] — rerate pairs 0/6, ok 0
+- Sylhet (BGD) [32408957B58397560032916] — rerate pairs 0/6, ok 0
+- Kyustendil (BGR) [22928101B44341321223640] — rerate pairs 0/6, ok 0
+- Plovdiv (BGR) [22928101B63653503228719] — rerate pairs 0/6, ok 0
+- Ruse (BGR) [22928101B77314555344177] — rerate pairs 0/6, ok 0
+- Shumen (BGR) [22928101B51752222739071] — rerate pairs 0/6, ok 0
+- Silistra (BGR) [22928101B76058973774161] — rerate pairs 0/6, ok 0
+- Stara Zagora (BGR) [22928101B69206981842261] — rerate pairs 0/6, ok 0
+- Northern Governorate (BHR) [46075475B93510634474911] — rerate pairs 0/6, ok 0
+- Berry Islands (BHS) [57655419B63031142172255] — rerate pairs 0/6, ok 0
+- Central Abaco (BHS) [57655419B6063467597350] — rerate pairs 0/6, ok 0
+- Central Andros (BHS) [57655419B10554343974074] — rerate pairs 0/6, ok 0
+- Harbour Island (BHS) [57655419B64917905581576] — rerate pairs 0/6, ok 0
+- Hope Town (BHS) [57655419B91019969534321] — rerate pairs 0/6, ok 0
+- South Andros (BHS) [57655419B29435673895959] — rerate pairs 0/6, ok 0
+- Brčko District (BIH) [54001226B82378099338701] — rerate pairs 0/6, ok 0
+- Federation of Bosnia and Herzegovina (BIH) [54001226B17629474923252] — rerate pairs 0/6, ok 0
+- Chuquisaca (BOL) [26024454B30905576957948] — rerate pairs 0/6, ok 0
+- Parana (BRA) [14911670B30315977547221] — rerate pairs 0/6, ok 0
+- Saint Michael (BRB) [18249212B34902747010981] — rerate pairs 0/6, ok 0
+- Dagana (BTN) [66845921B15316385818209] — rerate pairs 0/6, ok 0
+- Alberta (CAN) [82249235B5553315981608] — rerate pairs 0/6, ok 0
+- Northwest Territories (CAN) [82249235B82395866892480] — rerate pairs 0/6, ok 0
+- Quebec (CAN) [82249235B52639524229375] — rerate pairs 0/6, ok 0
+- Aargau (CHE) [70761945B11338788345342] — rerate pairs 0/6, ok 0
+- Basel-Landschaft (CHE) [70761945B84766611276082] — rerate pairs 0/6, ok 0
+- Basel-Stadt (CHE) [70761945B62987387977087] — rerate pairs 0/6, ok 0
+- Glarus (CHE) [70761945B11753136967749] — rerate pairs 0/6, ok 0
+- Luzern (CHE) [70761945B29073934101403] — rerate pairs 0/6, ok 0
+- Schwyz (CHE) [70761945B29858350399599] — rerate pairs 0/6, ok 0
+- St. Gallen (CHE) [70761945B27205007293794] — rerate pairs 0/6, ok 0
+- Uri (CHE) [70761945B76174754463268] — rerate pairs 0/6, ok 0
+- Vaud (CHE) [70761945B85268669280160] — rerate pairs 0/6, ok 0
+- Guangxi Zhuang Autonomous Region (CHN) [43563684B59914390554750] — rerate pairs 0/6, ok 0
+- Guizhou Province (CHN) [43563684B78583622565599] — rerate pairs 0/6, ok 0
+- Liaoning Province (CHN) [43563684B26929678147954] — rerate pairs 0/6, ok 0
+- Shanxi Province (CHN) [43563684B34303967365755] — rerate pairs 0/6, ok 0
+- Denguele (CIV) [83157122B12160353323799] — rerate pairs 0/6, ok 0
+- District Autonome D'Abidjan (CIV) [83157122B76853064397847] — rerate pairs 0/6, ok 0
+- Lagunes (CIV) [83157122B73612976130091] — rerate pairs 0/6, ok 0
+- Woroba (CIV) [83157122B58892240487392] — rerate pairs 0/6, ok 0
+- South-West (CMR) [27767025B54850051814081] — rerate pairs 0/6, ok 0
+- West (CMR) [27767025B65871807342439] — rerate pairs 0/6, ok 0
+- Lualaba (COD) [28894549B83017556697567] — rerate pairs 0/6, ok 0
+- Brazzaville (COG) [67827341B64489104323901] — rerate pairs 0/6, ok 0
+- Kouilou (COG) [67827341B19376310286278] — rerate pairs 0/6, ok 0
+- Pointe-Noire (COG) [67827341B24651927925898] — rerate pairs 0/6, ok 0
+- Pool (COG) [67827341B26824927831038] — rerate pairs 0/6, ok 0
+- Anjouan (COM) [22816118B92166148047088] — rerate pairs 0/6, ok 0
+- Grande Comore (COM) [22816118B95538827312271] — rerate pairs 0/6, ok 0
+- Moheli (COM) [22816118B12510721755829] — rerate pairs 0/6, ok 0
+- Provincia Alajuela (CRI) [80129987B16009817839121] — rerate pairs 0/6, ok 0
+- Provincia Cartago (CRI) [80129987B41200343148036] — rerate pairs 0/6, ok 0
+- Ciego de Avila (CUB) [62585838B567940379550] — rerate pairs 0/6, ok 0
+- Paphos (CYP) [96831152B51101341403775] — rerate pairs 0/6, ok 0
+- Saarland (DEU) [10402087B83775792336645] — rerate pairs 0/6, ok 0
+- Saint Paul (DMA) [96108325B20095781885743] — rerate pairs 0/6, ok 0
+- Distrito Nacional (DOM) [93820187B18367237384541] — rerate pairs 0/6, ok 0
+- Duarte (DOM) [93820187B82172394786860] — rerate pairs 0/6, ok 0
+- Espaillat (DOM) [93820187B79517068656032] — rerate pairs 0/6, ok 0
+- Monte Cristi (DOM) [93820187B76809517426648] — rerate pairs 0/6, ok 0
+- Peravia (DOM) [93820187B81904580242426] — rerate pairs 0/6, ok 0
+- Puerto Plata (DOM) [93820187B75937606305335] — rerate pairs 0/6, ok 0
+- Samaná (DOM) [93820187B74439223598542] — rerate pairs 0/6, ok 0
+- Sánchez Ramírez (DOM) [93820187B68802260093843] — rerate pairs 0/6, ok 0
+- Pastaza (ECU) [780006B84481112392323] — rerate pairs 0/6, ok 0
+- Beheira Governorate (EGY) [46179711B92366752825200] — rerate pairs 0/6, ok 0
+- Minya Governate (EGY) [46179711B7819508184782] — rerate pairs 0/6, ok 0
+- Port Said Governorate (EGY) [46179711B71025405794943] — rerate pairs 0/6, ok 0
+- Gash-Barka Region (ERI) [12472421B57032757115732] — rerate pairs 0/6, ok 0
+- Southern Red Sea Region (ERI) [12472421B84439525883962] — rerate pairs 0/6, ok 0
+- Harju maakond (EST) [21999144B19319879871883] — rerate pairs 0/6, ok 0
+- Hiiu maakond (EST) [21999144B58024703537367] — rerate pairs 0/6, ok 0
+- Järva maakond (EST) [21999144B6110370050072] — rerate pairs 0/6, ok 0
+- Jõgeva maakond (EST) [21999144B65964655866417] — rerate pairs 0/6, ok 0
+- Lääne maakond (EST) [21999144B44966158001622] — rerate pairs 0/6, ok 0
+- Põlva maakond (EST) [21999144B96472367616426] — rerate pairs 0/6, ok 0
+- Rapla maakond (EST) [21999144B63985624838258] — rerate pairs 0/6, ok 0
+- Saare maakond (EST) [21999144B33684554983834] — rerate pairs 0/6, ok 0
+- Tartu maakond (EST) [21999144B18638129154840] — rerate pairs 0/6, ok 0
+- Valga maakond (EST) [21999144B24079073744872] — rerate pairs 0/6, ok 0
+- Addis Ababa (ETH) [75662566B5378229891244] — rerate pairs 0/6, ok 0
+- Afar (ETH) [75662566B25357223982520] — rerate pairs 0/6, ok 0
+- Beneshangul Gumu (ETH) [75662566B16746670119676] — rerate pairs 0/6, ok 0
+- Gambela (ETH) [75662566B92391245038365] — rerate pairs 0/6, ok 0
+- SNNPR (ETH) [75662566B72302855928957] — rerate pairs 0/6, ok 0
+- Tigray (ETH) [75662566B45163836206557] — rerate pairs 0/6, ok 0
+- Central Finland (FIN) [49019192B78555514573464] — rerate pairs 0/6, ok 0
+- Finland Proper (FIN) [49019192B17994066114322] — rerate pairs 0/6, ok 0
+- Keski-Pohjanmaa (FIN) [49019192B58135301868459] — rerate pairs 0/6, ok 0
+- Kymenlaakso (FIN) [49019192B6444665230203] — rerate pairs 0/6, ok 0
+- Northern Savonia (FIN) [49019192B62635796201807] — rerate pairs 0/6, ok 0
+- Pirkanmaa (FIN) [49019192B21119876657643] — rerate pairs 0/6, ok 0
+- South Karelia (FIN) [49019192B76795664887161] — rerate pairs 0/6, ok 0
+- Southern Savonia (FIN) [49019192B95561484044627] — rerate pairs 0/6, ok 0
+- Corse (FRA) [19338628B22604203385446] — rerate pairs 0/6, ok 0
+- Normandie (FRA) [19338628B74885379641265] — rerate pairs 0/6, ok 0
+- Pays de la Loire (FRA) [19338628B99642989531496] — rerate pairs 0/6, ok 0
+- Provence-Alpes-Côte d'Azur (FRA) [19338628B95725112529620] — rerate pairs 0/6, ok 0
+- Haut-Ogooué (GAB) [98808126B76399587683442] — rerate pairs 0/6, ok 0
+- Moyen-Ogooué (GAB) [98808126B18014785017467] — rerate pairs 0/6, ok 0
+- Guria (GEO) [13066534B95762165423207] — rerate pairs 0/6, ok 0
+- Racha-Lechkhumi and Kvemo Svaneti (GEO) [13066534B45176100929029] — rerate pairs 0/6, ok 0
+- Samegrelo-Zemo Svaneti (GEO) [13066534B80116330304733] — rerate pairs 0/6, ok 0
+- Bioko Sur (GNQ) [51917635B89890013794964] — rerate pairs 0/6, ok 0
+- Centro Sur Province (GNQ) [51917635B11975982083171] — rerate pairs 0/6, ok 0
+- Saint John (GRD) [93511190B21658762393869] — rerate pairs 5/6, ok 5
+- Kujalleq (GRL) [42512837B76623301896964] — rerate pairs 0/6, ok 0
+- Qeqertalik (GRL) [42512837B82481266018751] — rerate pairs 0/6, ok 0
+- Sermersooq (GRL) [42512837B19798010135006] — rerate pairs 0/6, ok 0
+- Alta Verapaz (GTM) [53557124B24572600119042] — rerate pairs 0/6, ok 0
+- Chiquimula (GTM) [53557124B25298484445247] — rerate pairs 0/6, ok 0
+- Escuintla (GTM) [53557124B88187939081538] — rerate pairs 0/6, ok 0
+- Jutiapa (GTM) [53557124B49951428420175] — rerate pairs 0/6, ok 0
+- Petén (GTM) [53557124B7234641414324] — rerate pairs 0/6, ok 0
+- Santa Rosa (GTM) [53557124B32978494135306] — rerate pairs 0/6, ok 0
+- Sololá (GTM) [53557124B33357761119002] — rerate pairs 0/6, ok 0
+- Demerara-Mahaica (GUY) [73500413B28210658685043] — rerate pairs 0/6, ok 0
+- Pomeroon-Supenaam (GUY) [73500413B77355957241998] — rerate pairs 0/6, ok 0
+- Upper Demerara-Berbice (GUY) [73500413B72922726177356] — rerate pairs 0/6, ok 0
+- Upper Takutu-Upper Essequibo (GUY) [73500413B44928754933782] — rerate pairs 0/6, ok 0
+- Comayagua (HND) [10453824B65572632187118] — rerate pairs 0/6, ok 0
+- Intibucá (HND) [10453824B62561105591680] — rerate pairs 0/6, ok 0
+- Lempira (HND) [10453824B36949426591135] — rerate pairs 0/6, ok 0
+- Département du Sud-Est (HTI) [49955354B87386787470583] — rerate pairs 0/6, ok 0
+- Csongrád-Csanád (HUN) [22733592B44371380589399] — rerate pairs 0/6, ok 0
+- Heves (HUN) [22733592B80362656403521] — rerate pairs 0/6, ok 0
+- Jász-Nagykun-Szolnok (HUN) [22733592B98149210561707] — rerate pairs 0/6, ok 0
+- Gorontalo (IDN) [65028918B94020759558104] — rerate pairs 0/6, ok 0
+- North Maluku (IDN) [65028918B51364455052819] — rerate pairs 0/6, ok 0
+- Papua (IDN) [65028918B16658067687714] — rerate pairs 0/6, ok 0
+- Riau (IDN) [65028918B11286430647546] — rerate pairs 0/6, ok 0
+- West Nusa Tenggara (IDN) [65028918B98829509874887] — rerate pairs 0/6, ok 0
+- Andaman and Nicobar Islands (IND) [1811400B21325138943523] — rerate pairs 0/6, ok 0
+- Andhra Pradesh (IND) [1811400B84418948762846] — rerate pairs 0/6, ok 0
+- Bihār (IND) [1811400B26595099860318] — rerate pairs 0/6, ok 0
+- Chhattīsgarh (IND) [1811400B70654311394581] — rerate pairs 0/6, ok 0
+- Delhi (IND) [1811400B23625213884851] — rerate pairs 0/6, ok 0
+- Goa (IND) [1811400B6111924962807] — rerate pairs 0/6, ok 0
+- Gujarāt (IND) [1811400B80305611676067] — rerate pairs 0/6, ok 0
+- Ladākh (IND) [1811400B23769854471902] — rerate pairs 0/6, ok 0
+- Odisha (IND) [1811400B82358585030651] — rerate pairs 0/6, ok 0
+- Telangāna (IND) [1811400B25711494603400] — rerate pairs 0/6, ok 0
+- Ardabil (IRN) [17685810B90918579754309] — rerate pairs 0/6, ok 0
+- Bushehr (IRN) [17685810B83340129779815] — rerate pairs 0/6, ok 0
+- Lorestan (IRN) [17685810B13889842409055] — rerate pairs 0/6, ok 0
+- Mazandaran (IRN) [17685810B76974127550435] — rerate pairs 0/6, ok 0
+- Mazandaran (IRN) [17685810B10287014873220] — rerate pairs 0/6, ok 0
+- West Azerbaijan (IRN) [17685810B23440170667410] — rerate pairs 0/6, ok 0
+- Al-Muthanna (IRQ) [90741666B65782159470120] — rerate pairs 0/6, ok 0
+- Northeastern Region (ISL) [53860390B58519509441334] — rerate pairs 0/6, ok 0
+- Western Region (ISL) [53860390B73804128945228] — rerate pairs 0/6, ok 0
+- Isole (ITA) [72843720B81376294924159] — rerate pairs 0/6, ok 0
+- Nord-Est (ITA) [72843720B59566147937015] — rerate pairs 0/6, ok 0
+- Nord-Ovest (ITA) [72843720B99597932318450] — rerate pairs 0/6, ok 0
+- Hanover (JAM) [11528761B48390883640410] — rerate pairs 0/6, ok 0
+- Kingston (JAM) [11528761B95441286388390] — rerate pairs 0/6, ok 0
+- Saint Andrew (JAM) [11528761B58908339710294] — rerate pairs 0/6, ok 0
+- Amman (JOR) [50493656B53844896346683] — rerate pairs 0/6, ok 0
+- Balqa (JOR) [50493656B62478729305943] — rerate pairs 0/6, ok 0
+- Madaba (JOR) [50493656B40052368003294] — rerate pairs 0/6, ok 0
+- Mafraq (JOR) [50493656B24919758862355] — rerate pairs 0/6, ok 0
+- Zarqa (JOR) [50493656B99152079712432] — rerate pairs 0/6, ok 0
+- Mie Prefecture (JPN) [47310658B36253982271084] — rerate pairs 0/6, ok 0
+- Nagasaki Prefecture (JPN) [47310658B82893106270036] — rerate pairs 0/6, ok 0
+- Niigata (JPN) [47310658B84734951454670] — rerate pairs 0/6, ok 0
+- Shizuoka (JPN) [47310658B25198997079345] — rerate pairs 0/6, ok 0
+- Tokyo (JPN) [47310658B199342310790] — rerate pairs 0/6, ok 0
+- Baringo (KEN) [32016919B50719068904883] — rerate pairs 0/6, ok 0
+- Bomet (KEN) [32016919B53683499362611] — rerate pairs 0/6, ok 0
+- Elgeyo-Marakwet (KEN) [32016919B59887050611600] — rerate pairs 0/6, ok 0
+- Isiolo (KEN) [32016919B62684442090944] — rerate pairs 0/6, ok 0
+- Kakamega (KEN) [32016919B72187572718143] — rerate pairs 0/6, ok 0
+- Kericho (KEN) [32016919B28150779100642] — rerate pairs 0/6, ok 0
+- Kilifi (KEN) [32016919B27781338411646] — rerate pairs 0/6, ok 0
+- Kisii (KEN) [32016919B92888924192138] — rerate pairs 0/6, ok 0
+- Machakos (KEN) [32016919B39119671019936] — rerate pairs 0/6, ok 0
+- Makueni (KEN) [32016919B42227953152284] — rerate pairs 0/6, ok 0
+- Meru (KEN) [32016919B42702125036935] — rerate pairs 0/6, ok 0
+- Nakuru (KEN) [32016919B58088177642376] — rerate pairs 0/6, ok 0
+- Nandi (KEN) [32016919B10848562282373] — rerate pairs 0/6, ok 0
+- Nyandarua (KEN) [32016919B99956097556155] — rerate pairs 0/6, ok 0
+- Taita Taveta (KEN) [32016919B21030921481039] — rerate pairs 0/6, ok 0
+- Trans Nzoia (KEN) [32016919B1149170155930] — rerate pairs 0/6, ok 0
+- Vihiga (KEN) [32016919B20488296424250] — rerate pairs 0/6, ok 0
+- Sejong (KOR) [68945753B58129180850627] — rerate pairs 0/6, ok 0
+- Xaisomboun (LAO) [31783359B37921942896223] — rerate pairs 0/6, ok 0
+- Beyrouth (LBN) [68408151B13555465262434] — rerate pairs 0/6, ok 0
+- Bomi (LBR) [1627179B80972729563959] — rerate pairs 0/6, ok 0
+- Gbarpolu (LBR) [1627179B68944354302681] — rerate pairs 0/6, ok 0
+- Wadi al Hayaa (LBY) [10800210B2800497533490] — rerate pairs 0/6, ok 0
+- Laborie (LCA) [63095687B42817258586373] — rerate pairs 0/6, ok 0
+- Micoud (LCA) [63095687B12253142447206] — rerate pairs 0/6, ok 0
+- Balzers (LIE) [41692755B63992629942054] — rerate pairs 0/6, ok 0
+- Mauren (LIE) [41692755B54662867343220] — rerate pairs 0/6, ok 0
+- Planken (LIE) [41692755B23424129986871] — rerate pairs 0/6, ok 0
+- Triesenberg (LIE) [41692755B18610673403937] — rerate pairs 0/6, ok 0
+- Central Province (LKA) [99731895B28050807675820] — rerate pairs 0/6, ok 0
+- Southern Province (LKA) [99731895B60977758614393] — rerate pairs 0/6, ok 0
+- Uva Province (LKA) [99731895B77537271836321] — rerate pairs 0/6, ok 0
+- Butha-Buthe District (LSO) [63558799B80267127102175] — rerate pairs 0/6, ok 0
+- Thaba-Tseka District (LSO) [63558799B97764260128978] — rerate pairs 0/6, ok 0
+- Marijampole County (LTU) [39236102B36357844716419] — rerate pairs 0/6, ok 0
+- Taurage County (LTU) [39236102B1026114868474] — rerate pairs 0/6, ok 0
+- Aizkraukles novads (LVA) [71098776B85643540098422] — rerate pairs 0/6, ok 0
+- Alūksnes novads (LVA) [71098776B79799475449991] — rerate pairs 0/6, ok 0
+- Dienvidkurzemes novads (LVA) [71098776B71258051821866] — rerate pairs 0/6, ok 0
+- Preiļu novads (LVA) [71098776B20667457444759] — rerate pairs 0/6, ok 0
+- Salaspils novads (LVA) [71098776B26557032040822] — rerate pairs 0/6, ok 0
+- Saulkrastu novads (LVA) [71098776B45130970792207] — rerate pairs 0/6, ok 0
+- Valmieras novads (LVA) [71098776B18023994711883] — rerate pairs 0/6, ok 0
+- Ventspils (LVA) [71098776B54416336216712] — rerate pairs 0/6, ok 0
+- Drâa-Tafilalet (MAR) [70788906B26242154300952] — rerate pairs 0/6, ok 0
+- Tangier-Tetouan-Al Hoceima (MAR) [70788906B66040098455254] — rerate pairs 0/6, ok 0
+- Balti (MDA) [25212430B53322619224262] — rerate pairs 0/6, ok 0
+- Cahul (MDA) [25212430B51059014460141] — rerate pairs 0/6, ok 0
+- Cimislia (MDA) [25212430B51243918943413] — rerate pairs 0/6, ok 0
+- Telenesti (MDA) [25212430B80524279714584] — rerate pairs 0/6, ok 0
+- Alaotra-Mangoro (MDG) [27540722B20631024421355] — rerate pairs 0/6, ok 0
+- Analanjirofo (MDG) [27540722B29762949035073] — rerate pairs 0/6, ok 0
+- Melaky (MDG) [27540722B85261442939952] — rerate pairs 0/6, ok 0
+- Menabe (MDG) [27540722B66660932242608] — rerate pairs 0/6, ok 0
+- Sofia (MDG) [27540722B38694577181717] — rerate pairs 0/6, ok 0
+- Haa Dhaalu (MDV) [51498476B19903504900827] — rerate pairs 0/6, ok 0
+- Majuro (MHL) [77969171B5098285569707] — rerate pairs 0/6, ok 0
+- Kayes (MLI) [92416918B67011525583155] — rerate pairs 0/6, ok 0
+- Koulikouro (MLI) [92416918B61022065682725] — rerate pairs 0/6, ok 0
+- Sikasso (MLI) [92416918B9364304684584] — rerate pairs 0/6, ok 0
+- Mellieħa (MLT) [83640313B7434934757616] — rerate pairs 0/6, ok 0
+- Santa Venera (MLT) [83640313B42870636526721] — rerate pairs 0/6, ok 0
+- Bijelo Polje Municipality (MNE) [59799669B20349667855259] — rerate pairs 0/6, ok 0
+- Herceg Novi Municipality (MNE) [59799669B9703090978387] — rerate pairs 0/6, ok 0
+- Pljevlja Municipality (MNE) [59799669B58100018961631] — rerate pairs 0/6, ok 0
+- Govi-Altai (MNG) [14279143B39885639062119] — rerate pairs 0/6, ok 0
+- Ömnögovi (MNG) [14279143B52126529381065] — rerate pairs 0/6, ok 0
+- Sofala (MOZ) [27363107B69852241850831] — rerate pairs 0/6, ok 0
+- Grand Port (MUS) [65221844B660734165567] — rerate pairs 0/6, ok 0
+- Moka (MUS) [65221844B64352145242214] — rerate pairs 0/6, ok 0
+- Malacca (MYS) [15666254B45695250728659] — rerate pairs 0/6, ok 0
+- Karas (NAM) [33880854B69863127771221] — rerate pairs 0/6, ok 0
+- Omaheke (NAM) [33880854B27729008722613] — rerate pairs 0/6, ok 0
+- Otjozondjupa (NAM) [33880854B88782591640533] — rerate pairs 0/6, ok 0
+- Tillaberi (NER) [87150794B24708462658640] — rerate pairs 0/6, ok 0
+- Adamawa (NGA) [27671186B49737451005073] — rerate pairs 0/6, ok 0
+- Oyo (NGA) [27671186B56513237316251] — rerate pairs 0/6, ok 0
+- Boaco (NIC) [94367503B94735481042460] — rerate pairs 0/6, ok 0
+- Chontales (NIC) [94367503B5776780049527] — rerate pairs 0/6, ok 0
+- Granada (NIC) [94367503B26829213243408] — rerate pairs 0/6, ok 0
+- Madriz (NIC) [94367503B56642323258301] — rerate pairs 0/6, ok 0
+- Masaya (NIC) [94367503B55220527661789] — rerate pairs 0/6, ok 0
+- Nueva Segovia (NIC) [94367503B21824249781169] — rerate pairs 0/6, ok 0
+- Rio San Juan (NIC) [94367503B51750357600402] — rerate pairs 0/6, ok 0
+- Alofi North (NIU) [93272968B57426624534658] — rerate pairs 0/6, ok 0
+- Alofi South (NIU) [93272968B84066650409930] — rerate pairs 0/6, ok 0
+- Hikutavake (NIU) [93272968B4423412382248] — rerate pairs 0/6, ok 0
+- Troms og Finnmark (NOR) [71437522B84427958303197] — rerate pairs 0/6, ok 0
+- Gandaki (NPL) [38925275B44970447822435] — rerate pairs 0/6, ok 0
+- Tasman Region (NZL) [40311993B18940272977460] — rerate pairs 0/6, ok 0
+- Wellington Region (NZL) [40311993B14632257030086] — rerate pairs 0/6, ok 0
+- Punjab (PAK) [70912109B12169979015230] — rerate pairs 0/6, ok 0
+- CAR (PHL) [36201628B92932511992503] — rerate pairs 0/6, ok 0
+- Eastern Visayas (PHL) [36201628B29919658129037] — rerate pairs 0/6, ok 0
+- Mimaropa (PHL) [36201628B45254163682963] — rerate pairs 0/6, ok 0
+- Koror (PLW) [51375826B25708098730444] — rerate pairs 0/6, ok 0
+- Sonsorol (PLW) [51375826B80300454073965] — rerate pairs 0/6, ok 0
+- Autonomous Region of Bougainville (PNG) [602756B50041453479655] — rerate pairs 0/6, ok 0
+- East New Britain Province (PNG) [602756B6474807440256] — rerate pairs 0/6, ok 0
+- East Sepik Province (PNG) [602756B46774983793805] — rerate pairs 0/6, ok 0
+- Manus Province (PNG) [602756B50944045415739] — rerate pairs 0/6, ok 0
+- New Ireland Province (PNG) [602756B43496843486474] — rerate pairs 0/6, ok 0
+- Kuyavian-Pomeranian Voivodeship (POL) [17162690B37876665907262] — rerate pairs 0/6, ok 0
+- Lower Silesian Voivodeship (POL) [17162690B9130125042960] — rerate pairs 0/6, ok 0
+- Opole Voivodeship (POL) [17162690B67719337891950] — rerate pairs 0/6, ok 0
+- AVEIRO (PRT) [24955722B60132865756536] — rerate pairs 0/6, ok 0
+- RegiÃ£o AutÃ³noma da Madeira (PRT) [24955722B94024055587671] — rerate pairs 0/6, ok 0
+- VIANA DO CASTELO (PRT) [24955722B13525102878781] — rerate pairs 0/6, ok 0
+- ALTO PARANA (PRY) [63826900B70318852287741] — rerate pairs 0/6, ok 0
+- MISIONES (PRY) [63826900B67002830619694] — rerate pairs 0/6, ok 0
+- SAN PEDRO (PRY) [63826900B6371140935910] — rerate pairs 0/6, ok 0
+- Al Daayen (QAT) [59647477B54758693261255] — rerate pairs 0/6, ok 0
+- Al Rayyan (QAT) [59647477B98611324208127] — rerate pairs 0/6, ok 0
+- Réunion (REU) [SYN-REU] — rerate pairs 0/6, ok 0
+- ARGES (ROU) [36066543B53231297119391] — rerate pairs 0/6, ok 0
+- BACAU (ROU) [36066543B58663638147212] — rerate pairs 0/6, ok 0
+- BUCURESTI (ROU) [36066543B11747992440272] — rerate pairs 0/6, ok 0
+- CALARASI (ROU) [36066543B5722188715477] — rerate pairs 0/6, ok 0
+- HUNEDOARA (ROU) [36066543B15225072959052] — rerate pairs 0/6, ok 0
+- IALOMITA (ROU) [36066543B9514402375092] — rerate pairs 0/6, ok 0
+- IASI (ROU) [36066543B68152190067022] — rerate pairs 0/6, ok 0
+- ILFOV (ROU) [36066543B58098055223766] — rerate pairs 0/6, ok 0
+- MARAMURES (ROU) [36066543B51562338382257] — rerate pairs 0/6, ok 0
+- MURES (ROU) [36066543B31003852704017] — rerate pairs 0/6, ok 0
+- OLT (ROU) [36066543B87560711020488] — rerate pairs 0/6, ok 0
+- PRAHOVA (ROU) [36066543B96905451171357] — rerate pairs 0/6, ok 0
+- SALAJ (ROU) [36066543B8882897274660] — rerate pairs 0/6, ok 0
+- VRANCEA (ROU) [36066543B45061076601041] — rerate pairs 0/6, ok 0
+- Kirov Oblast (RUS) [28173009B31225333555943] — rerate pairs 0/6, ok 0
+- Nizhny Novgorod Oblast (RUS) [28173009B18259284234443] — rerate pairs 0/6, ok 0
+- Tomsk Oblast (RUS) [28173009B26811060113320] — rerate pairs 0/6, ok 0
+- Vladimir Oblast (RUS) [28173009B91128253561055] — rerate pairs 0/6, ok 0
+- Southern Province (RWA) [91480417B18399648061901] — rerate pairs 0/6, ok 0
+- River Nile (SDN) [86620642B58839150544065] — rerate pairs 0/6, ok 0
+- EAST REGION (SGP) [49756563B91384122076896] — rerate pairs 0/6, ok 0
+- NORTH-EAST REGION (SGP) [49756563B55738899153180] — rerate pairs 0/6, ok 0
+- Guadalcanal (SLB) [17018030B21058058503942] — rerate pairs 0/6, ok 0
+- Rennell and Bellona (SLB) [17018030B84591335552725] — rerate pairs 0/6, ok 0
+- Northern (SLE) [38320839B67217096191525] — rerate pairs 0/6, ok 0
+- Southern (SLE) [38320839B10533035746056] — rerate pairs 0/6, ok 0
+- Domagnano (SMR) [276375B27851101452101] — rerate pairs 0/6, ok 0
+- Serravalle (SMR) [276375B76751821521009] — rerate pairs 0/6, ok 0
+- Northern Bahr el Ghazal (SSD) [48771326B49579010016854] — rerate pairs 0/6, ok 0
+- Commewijne (SUR) [93550828B58991910935434] — rerate pairs 0/6, ok 0
+- Coronie (SUR) [93550828B7327447609620] — rerate pairs 0/6, ok 0
+- Para (SUR) [93550828B25693187591601] — rerate pairs 0/6, ok 0
+- Region of Bratislava (SVK) [25762395B46801803338249] — rerate pairs 0/6, ok 0
+- Jämtlands län (SWE) [68755315B77555777280839] — rerate pairs 0/6, ok 0
+- Jönköpings län (SWE) [68755315B59709318110176] — rerate pairs 0/6, ok 0
+- Västmanlands län (SWE) [68755315B7109819079053] — rerate pairs 0/6, ok 0
+- Västra Götalands län (SWE) [68755315B39536810599908] — rerate pairs 0/6, ok 0
+- Anse Royal (SYC) [4304713B89376585633127] — rerate pairs 0/6, ok 0
+- Baie Saint (SYC) [4304713B68430641477456] — rerate pairs 0/6, ok 0
+- Bel Ombre (SYC) [4304713B26716977032117] — rerate pairs 0/6, ok 0
+- Mont Buxto (SYC) [4304713B48375430986897] — rerate pairs 0/6, ok 0
+- Plaisance (SYC) [4304713B73485441343177] — rerate pairs 0/6, ok 0
+- Pointe La (SYC) [4304713B83277674209167] — rerate pairs 0/6, ok 0
+- Amnat Charoen Province (THA) [36821470B2573550131326] — rerate pairs 0/6, ok 0
+- Buri Ram Province (THA) [36821470B4901960309299] — rerate pairs 0/6, ok 0
+- Chachoengsao Province (THA) [36821470B91271468807469] — rerate pairs 0/6, ok 0
+- Chai Nat Province (THA) [36821470B25586803673597] — rerate pairs 0/6, ok 0
+- Chiang Mai Province (THA) [36821470B31171150995182] — rerate pairs 0/6, ok 0
+- Chiang Rai Province (THA) [36821470B41943429581493] — rerate pairs 0/6, ok 0
+- Chon Buri Province (THA) [36821470B74825096412992] — rerate pairs 0/6, ok 0
+- Chumphon Province (THA) [36821470B15538290209832] — rerate pairs 0/6, ok 0
+- Kanchanaburi Province (THA) [36821470B15979952926255] — rerate pairs 0/6, ok 0
+- Krabi Province (THA) [36821470B15753947122052] — rerate pairs 0/6, ok 0
+- Lampang Province (THA) [36821470B50506304331769] — rerate pairs 0/6, ok 0
+- Lamphun Province (THA) [36821470B42817227172980] — rerate pairs 0/6, ok 0
+- Lopburi Province (THA) [36821470B25269958791686] — rerate pairs 0/6, ok 0
+- Maha Sarakham Province (THA) [36821470B32359336681268] — rerate pairs 0/6, ok 0
+- Mukdahan Province (THA) [36821470B23119655123949] — rerate pairs 0/6, ok 0
+- Nan Province (THA) [36821470B5914712447243] — rerate pairs 0/6, ok 0
+- Nong Bua Lam Phu Province (THA) [36821470B48254980905782] — rerate pairs 0/6, ok 0
+- Nong Khai Province (THA) [36821470B10823236588148] — rerate pairs 0/6, ok 0
+- Phetchabun Province (THA) [36821470B55463016005684] — rerate pairs 0/6, ok 0
+- Phetchaburi Province (THA) [36821470B90667358259218] — rerate pairs 0/6, ok 0
+- Phra Nakhon Si Ayutthaya Province (THA) [36821470B14521381139968] — rerate pairs 0/6, ok 0
+- Phrae Province (THA) [36821470B82770800477257] — rerate pairs 0/6, ok 0
+- Phuket Province (THA) [36821470B89498504013794] — rerate pairs 0/6, ok 0
+- Ratchaburi Province (THA) [36821470B93544771177010] — rerate pairs 0/6, ok 0
+- Sakon Nakhon Province (THA) [36821470B62746704581928] — rerate pairs 0/6, ok 0
+- Samut Songkhram Province (THA) [36821470B82153023326894] — rerate pairs 0/6, ok 0
+- Satun Province (THA) [36821470B18098062997541] — rerate pairs 0/6, ok 0
+- Sukhothai Province (THA) [36821470B85895478064474] — rerate pairs 0/6, ok 0
+- Suphan Buri Province (THA) [36821470B33883534921707] — rerate pairs 0/6, ok 0
+- Surin Province (THA) [36821470B33660676013176] — rerate pairs 0/6, ok 0
+- Tak Province (THA) [36821470B1341269906223] — rerate pairs 0/6, ok 0
+- Trat Province (THA) [36821470B56570402043943] — rerate pairs 0/6, ok 0
+- Ubon Ratchathani Province (THA) [36821470B8778739097958] — rerate pairs 0/6, ok 0
+- Uttaradit Province (THA) [36821470B55067065784454] — rerate pairs 0/6, ok 0
+- Dushanbe (TJK) [86453995B94288483398487] — rerate pairs 0/6, ok 0
+- Couva-Tabaquite-Talparo (TTO) [22272344B56641681440639] — rerate pairs 0/6, ok 0
+- Bizerte (TUN) [13205935B29646166511918] — rerate pairs 0/6, ok 0
+- Béja (TUN) [13205935B67114336122672] — rerate pairs 0/6, ok 0
+- Manouba (TUN) [13205935B47286197858453] — rerate pairs 0/6, ok 0
+- Sidi Bouzid (TUN) [13205935B988461082754] — rerate pairs 0/6, ok 0
+- Afyonkarahisar (TUR) [25984515B26209284550223] — rerate pairs 0/6, ok 0
+- Ankara (TUR) [25984515B47806653651907] — rerate pairs 0/6, ok 0
+- Düzce (TUR) [25984515B87415935832289] — rerate pairs 0/6, ok 0
+- Elazığ (TUR) [25984515B73855241915553] — rerate pairs 0/6, ok 0
+- Eskişehir (TUR) [25984515B12971548112787] — rerate pairs 0/6, ok 0
+- Kahramanmaraş (TUR) [25984515B58862484177861] — rerate pairs 0/6, ok 0
+- Kayseri (TUR) [25984515B43172796860329] — rerate pairs 0/6, ok 0
+- Kırıkkale (TUR) [25984515B11362042972294] — rerate pairs 0/6, ok 0
+- Mardin (TUR) [25984515B30119007363221] — rerate pairs 0/6, ok 0
+- Mersin (TUR) [25984515B33535290178113] — rerate pairs 0/6, ok 0
+- Niğde (TUR) [25984515B59741408878569] — rerate pairs 0/6, ok 0
+- Ordu (TUR) [25984515B15602000155844] — rerate pairs 0/6, ok 0
+- Samsun (TUR) [25984515B31080883995775] — rerate pairs 0/6, ok 0
+- Siirt (TUR) [25984515B34503670046284] — rerate pairs 0/6, ok 0
+- Tokat (TUR) [25984515B20532508270601] — rerate pairs 0/6, ok 0
+- Tunceli (TUR) [25984515B47484816256121] — rerate pairs 0/6, ok 0
+- Çankırı (TUR) [25984515B3524648625362] — rerate pairs 0/6, ok 0
+- İstanbul (TUR) [25984515B18786507826220] — rerate pairs 0/6, ok 0
+- Changhua County (TWN) [90331920B38323674923848] — rerate pairs 0/6, ok 0
+- Chiayi (TWN) [90331920B90000183725132] — rerate pairs 0/6, ok 0
+- Tainan (TWN) [90331920B36822921189496] — rerate pairs 0/6, ok 0
+- Yunlin County (TWN) [90331920B31004800433386] — rerate pairs 0/6, ok 0
+- Dar es Salaam (TZA) [36957248B2633782293100] — rerate pairs 0/6, ok 0
+- Mbeya (TZA) [36957248B75876472342648] — rerate pairs 0/6, ok 0
+- Simiyu (TZA) [36957248B66492463379082] — rerate pairs 0/6, ok 0
+- Tanga (TZA) [36957248B96174950507772] — rerate pairs 0/6, ok 0
+- Northern Region (UGA) [17295835B80141219017784] — rerate pairs 0/6, ok 0
+- Kirovohrad Oblast (UKR) [14850775B64193679462794] — rerate pairs 0/6, ok 0
+- Zhytomyr Oblast (UKR) [14850775B79197734087513] — rerate pairs 0/6, ok 0
+- Colonia (URY) [27058087B79494286721501] — rerate pairs 0/6, ok 0
+- Río Negro (URY) [27058087B51576366641273] — rerate pairs 0/6, ok 0
+- Alabama (USA) [66186276B98021244841737] — rerate pairs 0/6, ok 0
+- Iowa (USA) [66186276B63937528568220] — rerate pairs 0/6, ok 0
+- Mississippi (USA) [66186276B69138566591314] — rerate pairs 0/6, ok 0
+- South Carolina (USA) [66186276B79689460185872] — rerate pairs 0/6, ok 0
+- Texas (USA) [66186276B29106115751815] — rerate pairs 0/6, ok 0
+- Utah (USA) [66186276B31593004124297] — rerate pairs 0/6, ok 0
+- Saint David (VCT) [94954027B75488374461778] — rerate pairs 0/6, ok 0
+- Distrito Capital (VEN) [42786344B65702840901799] — rerate pairs 0/6, ok 0
+- Bắc Ninh (VNM) [63759600B40382966221261] — rerate pairs 0/6, ok 0
+- Côn Đảo (VNM) [63759600B5991530625500] — rerate pairs 0/6, ok 0
+- Hà Nam (VNM) [63759600B38291039937725] — rerate pairs 0/6, ok 0
+- Hòa Bình (VNM) [63759600B96462676465033] — rerate pairs 0/6, ok 0
+- Hải Dương (VNM) [63759600B6612369570330] — rerate pairs 0/6, ok 0
+- Quảng Ninh (VNM) [63759600B48704001246073] — rerate pairs 0/6, ok 0
+- Quảng Trị (VNM) [63759600B21465540527765] — rerate pairs 0/6, ok 0
+- Thái Bình (VNM) [63759600B57830284065529] — rerate pairs 0/6, ok 0
+- Vĩnh Phúc (VNM) [63759600B34367175145761] — rerate pairs 0/6, ok 0
+- Yên Bái (VNM) [63759600B52601599488063] — rerate pairs 0/6, ok 0
+- Northern (ZMB) [6923714B80596734375081] — rerate pairs 0/6, ok 0
+- Manicaland (ZWE) [88200057B32763847551562] — rerate pairs 0/6, ok 0
+Commit: see git log (CASCADE-2 ADM1 data commit; this report amendment
+is committed with it — hash recorded in the follow-up Report line).
