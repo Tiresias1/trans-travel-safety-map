@@ -5480,3 +5480,68 @@ Pre-follow-up state backed up as
 - Vĩnh Phúc (VNM) [63759600B34367175145761] — rerate pairs 0/6, ok 0
 
 Commit: see git log (CASCADE-2 ADM1 follow-up data commit; this report amendment is committed with it — hash recorded in the follow-up Report line).
+
+## CASCADE-2 ADM1 final amendment — 93-unit rerate completion (2026-12-18, completed)
+
+Final follow-up to the 436-unit amendment above (commit `c9817502`).
+Scope ONLY the 93 written-but-not-fully-rerated ADM1 units remaining
+at that commit (Amman [50493656B53844896346683] 5/6 + 92 units at
+0/6, named in `rerate_uncovered` of
+`research/dossier-quality-manifest-adm1-cascade2.json`). The 699
+already-synced finals were not rerun; the 410 cascade rejected/
+gap_no_json units were not processed in this phase; country scope
+untouched. Resume via the existing `RERATE2` ADM1 rerate path
+(`RERATE2=1 python3 -u dossier_quality_rerate.py adm1`, setsid
+pid 1212247, no pre-existing pid found/duplicated; log
+`runs/rerate2-adm1-followup93.log`), fresh-session $10 cap
+(`MAX_USD_RERATE`), completed triples skipped, frozen partners from
+`runs/dossier-quality-rerate-adm1-20261130/frozen-presync.json`.
+
+### Rerate (clean completion)
+
+- Preflight: `changed_units=792 schedule_calls=4742`, resuming 4189
+  done / 553 remaining — exactly the 93-unit scope (incl. Amman's
+  final pair; excl. the 699 synced, the 410 cascade rejected/gap
+  units, and all country scope).
+- Clean completion (not cap-stopped): adopted aggregate
+  `analysis/dossier_quality_rerate_adm1_cascade2.json` 4,742/4,742
+  iterations — ok 4,131 / rejected 611 / transport_failure 0
+  (TF=0 verified in the adopted aggregate; no strip/rerun needed;
+  `stopped` = null).
+- Session spend $2.6505 (cumulative cascade-2 ADM1 rerate
+  `total_usd` 22.65604194750; prior cumulative 20.00556433630).
+  This follow-up session: 553 calls (ok 474 / rejected 79 / TF 0).
+- Per-unit: 792 scheduled, 792 fully rerated, 0 uncovered in the
+  cascade-2 rerate scope. All 93 newly fully rerated in this pass.
+
+### Sync / cumulative
+
+- Synced: the 93 new ADM1 finals to data/admin1.json (score =
+  iterativeScore = rerate_final, band re-derived, provenance
+  source `dossier-quality-rerate-adm1-cascade2-20261130` with
+  frozen partners). No previously-synced final changed.
+- Cascade-2 written fully rerated: 699 + 93 = 792/792.
+- Amman (JOR) [50493656B53844896346683]: COMPLETED 6/6 (ok 6) —
+  final pair ok in this session (first call, iteration 4190 vs
+  Irbid); seed_previous_final 0.314693 → rerate_final
+  0.343646881792 (cost_usd 0.031849944).
+- Cumulative fully rerated ADM1: 2,051 + 93 = 2,144 of 3,241 ADM1
+  units (cascade lineage: 2,144 of 2,554 flagged). Cascade-2 scope
+  still uncovered: 410 rejected/gap_no_json units (397 rejected +
+  13 gap_no_json in the cascade-2 manifest), untouched in this
+  phase.
+
+### Build / tests / deploy
+
+- tools/build_data.py → OK (233 countries, 3241 admin1 units).
+- Standard suite: 40 passed. test_harness.py: 83 passed.
+- Cache: v=20261130l → v=20261130m (js/app.js, index.html).
+- Credential gate on staged diff and auto-deploy: see commit log.
+- Pre-commit HEAD `c9817502` == origin/main `c9817502`; deploy commit
+  is HEAD after push (see git log).
+- Unrelated dirty/untracked nondossier-muse files and
+  `*.before-followup436.json` backups left untouched/uncommitted.
+
+Commit: see git log (CASCADE-2 ADM1 final data commit; this report
+amendment is committed with it — hash recorded in the follow-up
+Report line).
