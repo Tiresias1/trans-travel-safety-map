@@ -5314,3 +5314,169 @@ CASCADE2_MAX_USD) was not approached.
 - Manicaland (ZWE) [88200057B32763847551562] — rerate pairs 0/6, ok 0
 Commit: see git log (CASCADE-2 ADM1 data commit; this report amendment
 is committed with it — hash recorded in the follow-up Report line).
+
+## CASCADE-2 ADM1 follow-up amendment — 436-unit rerate continuation (2026-12-18, cap-stopped partial deploy)
+
+Follow-up to the CASCADE-2 amendment above (commit `ec0bcb47`). Scope
+ONLY the 436 cascade-2-written ADM1 units that remained rerate-partial/
+unstarted at that commit (435 at 0/6 pairs + Saint John
+[18249212B15509533795694] partial 5/6), including Andhra Pradesh. The
+356 finals synced in `ec0bcb47` were not rerun; the 410 cascade
+rejected/gap_no_json units were not processed in this phase; country
+scope untouched. Resume via the existing `CASCADE2`/`RERATE2` ADM1
+rerate path (`RERATE2=1 python3 -u dossier_quality_rerate.py adm1`,
+setsid pid 4067169, adopted without duplication; log
+`runs/rerate2-adm1-followup436-v2.log`), fresh-session $10 cap
+(`MAX_USD_RERATE`), completed triples skipped, frozen partners from
+`runs/dossier-quality-rerate-adm1-20261130/frozen-presync.json`.
+Pre-follow-up state backed up as
+`*.before-followup436.json` (aggregate, manifest, pair-history).
+
+### Rerate (clean stop, fresh cap)
+
+- Preflight: `changed_units=792 schedule_calls=4742`, resuming 2135
+  done / 2607 remaining — exactly the 436-unit scope (+ Saint John's
+  last pair).
+- Clean stop by fresh $10 session cap (not completion): adopted
+  aggregate `analysis/dossier_quality_rerate_adm1_cascade2.json`
+  4,189 iterations of 4,742 scheduled (553 remaining call slots) —
+  ok 3,657 / rejected 532 / transport_failure 0 (TF=0 verified in
+  the adopted aggregate; no strip/rerun needed).
+- Session spend $10.0041 (`total_usd` 20.00556433630; stopped=
+  MAX_USD_RERATE 10.00 (fresh cap) reached at session spend
+  10.00412112980, cumulative 20.00556433630). Follow-up session:
+  2,054 calls (ok 1,790 / rejected 264 / TF 0).
+- Per-unit: 792 scheduled, 699 fully rerated, 93 partial/uncovered.
+  Of the 436-unit follow-up scope, 343 newly fully rerated; 93 remain
+  uncovered (92 at 0/6 + Amman 5/6, named below). Saint John
+  [18249212B15509533795694] completed 6/6 (ok 6) in this follow-up.
+- Andhra Pradesh [1811400B84418948762846]: FULLY RERATED and synced —
+  6/6 pairs (ok 5), seed_previous_final 0.504649 → rerate_final
+  0.52538898432, cost_usd 0.034349074.
+
+### Sync / cumulative
+
+- Synced: 343 new ADM1 finals to data/admin1.json (score =
+  iterativeScore = rerate_final, band re-derived, provenance
+  source `dossier-quality-rerate-adm1-cascade2-20261130`). Only the
+  343 newly-complete units changed; Amman (5/6) and the 92 at 0/6
+  keep previous finals. No previously-synced final changed.
+- Cumulative fully rerated ADM1: 1,708 + 343 = 2,051 of 3,241 ADM1
+  units (cascade lineage: 2,051 of 2,554 flagged; 503 of the 1,202
+  cascade-2 scope remain uncovered — 410 cascade rejected/gap + 93
+  rerate-partial, the latter named below; the 410 remain as listed
+  in the CASCADE-2 amendment above).
+
+### Cost (this follow-up)
+
+- Rerate follow-up session $10.0041 (cumulative cascade-2 ADM1 rerate
+  $20.0056). No cascade/leak-repair spend in this phase.
+
+### Build / tests / deploy
+
+- tools/build_data.py → OK (233 countries, 3241 admin1 units).
+- Standard suite: 40 passed. test_harness.py: 83 passed.
+- Cache: v=20261130k → v=20261130l (js/app.js, index.html).
+- Credential gate on staged diff and auto-deploy: see commit log.
+- Pre-commit HEAD `ec0bcb47` == origin/main `ec0bcb47`; deploy commit
+  is HEAD after push (see git log).
+- Unrelated dirty/untracked nondossier-muse files left untouched and
+  uncommitted.
+
+### Still uncovered by name — rerate partial/unstarted (93)
+
+- Bamyan (AFG) [12653393B40451261903281] — rerate pairs 0/6, ok 0
+- New South Wales (AUS) [82085004B21656044714531] — rerate pairs 0/6, ok 0
+- Steiermark (AUT) [97560089B87855108402029] — rerate pairs 0/6, ok 0
+- Centre-Est (BFA) [92566538B37033565003987] — rerate pairs 0/6, ok 0
+- Chittagong (BGD) [32408957B94023193097291] — rerate pairs 0/6, ok 0
+- Kyustendil (BGR) [22928101B44341321223640] — rerate pairs 0/6, ok 0
+- Ruse (BGR) [22928101B77314555344177] — rerate pairs 0/6, ok 0
+- Northern Governorate (BHR) [46075475B93510634474911] — rerate pairs 0/6, ok 0
+- Berry Islands (BHS) [57655419B63031142172255] — rerate pairs 0/6, ok 0
+- Brčko District (BIH) [54001226B82378099338701] — rerate pairs 0/6, ok 0
+- Federation of Bosnia and Herzegovina (BIH) [54001226B17629474923252] — rerate pairs 0/6, ok 0
+- Saint Michael (BRB) [18249212B34902747010981] — rerate pairs 0/6, ok 0
+- Glarus (CHE) [70761945B11753136967749] — rerate pairs 0/6, ok 0
+- Shanxi Province (CHN) [43563684B34303967365755] — rerate pairs 0/6, ok 0
+- Lualaba (COD) [28894549B83017556697567] — rerate pairs 0/6, ok 0
+- Brazzaville (COG) [67827341B64489104323901] — rerate pairs 0/6, ok 0
+- Kouilou (COG) [67827341B19376310286278] — rerate pairs 0/6, ok 0
+- Moheli (COM) [22816118B12510721755829] — rerate pairs 0/6, ok 0
+- Paphos (CYP) [96831152B51101341403775] — rerate pairs 0/6, ok 0
+- Hiiu maakond (EST) [21999144B58024703537367] — rerate pairs 0/6, ok 0
+- Jõgeva maakond (EST) [21999144B65964655866417] — rerate pairs 0/6, ok 0
+- Põlva maakond (EST) [21999144B96472367616426] — rerate pairs 0/6, ok 0
+- SNNPR (ETH) [75662566B72302855928957] — rerate pairs 0/6, ok 0
+- Finland Proper (FIN) [49019192B17994066114322] — rerate pairs 0/6, ok 0
+- Provence-Alpes-Côte d'Azur (FRA) [19338628B95725112529620] — rerate pairs 0/6, ok 0
+- Samegrelo-Zemo Svaneti (GEO) [13066534B80116330304733] — rerate pairs 0/6, ok 0
+- Qeqertalik (GRL) [42512837B82481266018751] — rerate pairs 0/6, ok 0
+- Jutiapa (GTM) [53557124B49951428420175] — rerate pairs 0/6, ok 0
+- Demerara-Mahaica (GUY) [73500413B28210658685043] — rerate pairs 0/6, ok 0
+- Upper Demerara-Berbice (GUY) [73500413B72922726177356] — rerate pairs 0/6, ok 0
+- Lempira (HND) [10453824B36949426591135] — rerate pairs 0/6, ok 0
+- Csongrád-Csanád (HUN) [22733592B44371380589399] — rerate pairs 0/6, ok 0
+- Gorontalo (IDN) [65028918B94020759558104] — rerate pairs 0/6, ok 0
+- Andaman and Nicobar Islands (IND) [1811400B21325138943523] — rerate pairs 0/6, ok 0
+- Odisha (IND) [1811400B82358585030651] — rerate pairs 0/6, ok 0
+- Ardabil (IRN) [17685810B90918579754309] — rerate pairs 0/6, ok 0
+- Bushehr (IRN) [17685810B83340129779815] — rerate pairs 0/6, ok 0
+- Mazandaran (IRN) [17685810B76974127550435] — rerate pairs 0/6, ok 0
+- Mazandaran (IRN) [17685810B10287014873220] — rerate pairs 0/6, ok 0
+- West Azerbaijan (IRN) [17685810B23440170667410] — rerate pairs 0/6, ok 0
+- Northeastern Region (ISL) [53860390B58519509441334] — rerate pairs 0/6, ok 0
+- Western Region (ISL) [53860390B73804128945228] — rerate pairs 0/6, ok 0
+- Amman (JOR) [50493656B53844896346683] — rerate pairs 5/6, ok 5
+- Madaba (JOR) [50493656B40052368003294] — rerate pairs 0/6, ok 0
+- Kakamega (KEN) [32016919B72187572718143] — rerate pairs 0/6, ok 0
+- Trans Nzoia (KEN) [32016919B1149170155930] — rerate pairs 0/6, ok 0
+- Vihiga (KEN) [32016919B20488296424250] — rerate pairs 0/6, ok 0
+- Laborie (LCA) [63095687B42817258586373] — rerate pairs 0/6, ok 0
+- Uva Province (LKA) [99731895B77537271836321] — rerate pairs 0/6, ok 0
+- Taurage County (LTU) [39236102B1026114868474] — rerate pairs 0/6, ok 0
+- Salaspils novads (LVA) [71098776B26557032040822] — rerate pairs 0/6, ok 0
+- Saulkrastu novads (LVA) [71098776B45130970792207] — rerate pairs 0/6, ok 0
+- Ventspils (LVA) [71098776B54416336216712] — rerate pairs 0/6, ok 0
+- Haa Dhaalu (MDV) [51498476B19903504900827] — rerate pairs 0/6, ok 0
+- Tillaberi (NER) [87150794B24708462658640] — rerate pairs 0/6, ok 0
+- Oyo (NGA) [27671186B56513237316251] — rerate pairs 0/6, ok 0
+- Rio San Juan (NIC) [94367503B51750357600402] — rerate pairs 0/6, ok 0
+- Wellington Region (NZL) [40311993B14632257030086] — rerate pairs 0/6, ok 0
+- Punjab (PAK) [70912109B12169979015230] — rerate pairs 0/6, ok 0
+- Mimaropa (PHL) [36201628B45254163682963] — rerate pairs 0/6, ok 0
+- Kuyavian-Pomeranian Voivodeship (POL) [17162690B37876665907262] — rerate pairs 0/6, ok 0
+- Opole Voivodeship (POL) [17162690B67719337891950] — rerate pairs 0/6, ok 0
+- RegiÃ£o AutÃ³noma da Madeira (PRT) [24955722B94024055587671] — rerate pairs 0/6, ok 0
+- Al Daayen (QAT) [59647477B54758693261255] — rerate pairs 0/6, ok 0
+- Al Rayyan (QAT) [59647477B98611324208127] — rerate pairs 0/6, ok 0
+- ARGES (ROU) [36066543B53231297119391] — rerate pairs 0/6, ok 0
+- HUNEDOARA (ROU) [36066543B15225072959052] — rerate pairs 0/6, ok 0
+- IASI (ROU) [36066543B68152190067022] — rerate pairs 0/6, ok 0
+- Nizhny Novgorod Oblast (RUS) [28173009B18259284234443] — rerate pairs 0/6, ok 0
+- Vladimir Oblast (RUS) [28173009B91128253561055] — rerate pairs 0/6, ok 0
+- Southern (SLE) [38320839B10533035746056] — rerate pairs 0/6, ok 0
+- Domagnano (SMR) [276375B27851101452101] — rerate pairs 0/6, ok 0
+- Serravalle (SMR) [276375B76751821521009] — rerate pairs 0/6, ok 0
+- Jämtlands län (SWE) [68755315B77555777280839] — rerate pairs 0/6, ok 0
+- Västmanlands län (SWE) [68755315B7109819079053] — rerate pairs 0/6, ok 0
+- Bel Ombre (SYC) [4304713B26716977032117] — rerate pairs 0/6, ok 0
+- Mont Buxto (SYC) [4304713B48375430986897] — rerate pairs 0/6, ok 0
+- Plaisance (SYC) [4304713B73485441343177] — rerate pairs 0/6, ok 0
+- Pointe La (SYC) [4304713B83277674209167] — rerate pairs 0/6, ok 0
+- Buri Ram Province (THA) [36821470B4901960309299] — rerate pairs 0/6, ok 0
+- Chiang Mai Province (THA) [36821470B31171150995182] — rerate pairs 0/6, ok 0
+- Phuket Province (THA) [36821470B89498504013794] — rerate pairs 0/6, ok 0
+- Dushanbe (TJK) [86453995B94288483398487] — rerate pairs 0/6, ok 0
+- Bizerte (TUN) [13205935B29646166511918] — rerate pairs 0/6, ok 0
+- Mersin (TUR) [25984515B33535290178113] — rerate pairs 0/6, ok 0
+- Tokat (TUR) [25984515B20532508270601] — rerate pairs 0/6, ok 0
+- Kirovohrad Oblast (UKR) [14850775B64193679462794] — rerate pairs 0/6, ok 0
+- Zhytomyr Oblast (UKR) [14850775B79197734087513] — rerate pairs 0/6, ok 0
+- South Carolina (USA) [66186276B79689460185872] — rerate pairs 0/6, ok 0
+- Bắc Ninh (VNM) [63759600B40382966221261] — rerate pairs 0/6, ok 0
+- Côn Đảo (VNM) [63759600B5991530625500] — rerate pairs 0/6, ok 0
+- Hà Nam (VNM) [63759600B38291039937725] — rerate pairs 0/6, ok 0
+- Vĩnh Phúc (VNM) [63759600B34367175145761] — rerate pairs 0/6, ok 0
+
+Commit: see git log (CASCADE-2 ADM1 follow-up data commit; this report amendment is committed with it — hash recorded in the follow-up Report line).
