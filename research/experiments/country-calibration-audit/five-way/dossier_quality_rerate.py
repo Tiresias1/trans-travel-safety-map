@@ -57,12 +57,21 @@ ADM1 = _ADM1
 # (uncovered units' live finals still equal it -- verified); country
 # from live previous finals. New pair-history starts fresh here.
 RERATE2 = os.environ.get("RERATE2") == "1"
-RUN_ID = (("dossier-quality-rerate-adm1-cascade2-20261130" if _ADM1
+# RERATE3 (CASCADE-3, 2026-12-18): same pattern for the units newly
+# written by the cascade-3 pass (from the cascade3 manifests), into
+# their own run dirs / aggregates. RERATE3 takes precedence over
+# RERATE2 when both are set.
+RERATE3 = os.environ.get("RERATE3") == "1"
+RUN_ID = (("dossier-quality-rerate-adm1-cascade3-20261130" if _ADM1
+           else "dossier-quality-rerate-cascade3-20261130") if RERATE3 else
+          ("dossier-quality-rerate-adm1-cascade2-20261130" if _ADM1
            else "dossier-quality-rerate-cascade2-20261130") if RERATE2 else
           ("dossier-quality-rerate-adm1-20261130" if _ADM1
            else "dossier-quality-rerate-20261130"))
 RUN_DIR = HERE / "runs" / RUN_ID
 AGGREGATE = HERE / "analysis" / (
+    ("dossier_quality_rerate_adm1_cascade3.json" if _ADM1
+     else "dossier_quality_rerate_cascade3.json") if RERATE3 else
     ("dossier_quality_rerate_adm1_cascade2.json" if _ADM1
      else "dossier_quality_rerate_cascade2.json") if RERATE2 else
     ("dossier_quality_rerate_adm1.json" if _ADM1
@@ -73,6 +82,8 @@ AGGREGATE_APPEND = HERE / "analysis" / (
     "dossier_quality_rerate_adm1_append.json" if _ADM1
     else "dossier_quality_rerate_append.json")
 MANIFEST = HERE / "research" / (
+    ("dossier-quality-manifest-adm1-cascade3.json" if _ADM1
+     else "dossier-quality-manifest-cascade3.json") if RERATE3 else
     ("dossier-quality-manifest-adm1-cascade2.json" if _ADM1
      else "dossier-quality-manifest-cascade2.json") if RERATE2 else
     ("dossier-quality-manifest-adm1.json" if _ADM1
@@ -138,7 +149,7 @@ def main():
     _frozen = None
     if ADM1:
         _fp = RUN_DIR / "frozen-presync.json"
-        if not _fp.exists() and RERATE2:
+        if not _fp.exists() and (RERATE2 or RERATE3):
             _fp = (HERE / "runs" / "dossier-quality-rerate-adm1-20261130"
                    / "frozen-presync.json")
         if _fp.exists():

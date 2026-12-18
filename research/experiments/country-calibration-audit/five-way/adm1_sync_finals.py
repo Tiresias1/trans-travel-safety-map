@@ -11,6 +11,7 @@ scoreProvenance. Units not fully rerated keep their previous final
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -21,7 +22,11 @@ sys.path.insert(0, str(HERE))
 import harness as H  # noqa: E402
 from build_data import band_label  # noqa: E402
 
-AGG = HERE / "analysis" / "dossier_quality_rerate_adm1.json"
+# RERATE3=1 selects the CASCADE-3 aggregate/source; defaults unchanged.
+RERATE3 = os.environ.get("RERATE3") == "1"
+AGG = HERE / "analysis" / (
+    "dossier_quality_rerate_adm1_cascade3.json" if RERATE3
+    else "dossier_quality_rerate_adm1.json")
 AGG_APPEND = HERE / "analysis" / "dossier_quality_rerate_adm1_append.json"
 
 
@@ -48,7 +53,8 @@ def main() -> int:
         rec["iterativeScore"] = final
         rec["band"] = band_label(final)
         rec["scoreProvenance"] = {
-            "source": "dossier-quality-rerate-adm1-20261130",
+            "source": ("dossier-quality-rerate-adm1-cascade3-20261130"
+                       if RERATE3 else "dossier-quality-rerate-adm1-20261130"),
             "seed_previous_final": pu.get("seed_previous_final"),
             "rerate_final": final,
             "n_pairs_ok": pu.get("n_pairs_ok"),

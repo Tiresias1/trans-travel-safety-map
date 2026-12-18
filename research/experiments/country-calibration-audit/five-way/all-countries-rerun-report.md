@@ -248,3 +248,56 @@ ADM1 cascade-2 still running at this deploy (pid 20064); its written
 units will be leak-preflighted, rerated, synced and reported in a
 follow-up amendment. Do not judge ADM1 progress by raw result counts
 alone — aggregate/manifest of record govern.
+
+## CASCADE-3 amendment — country scope (2026-12-18, completed)
+
+Third cascade pass over the 14 country units uncovered by CASCADE-2
+(11 rejected + FRA/MDA/PSE gap_no_json), via `CASCADE3=1
+dossier_quality_cascade.py` into its own run dir/manifest
+(`dossier-quality-cascade-cascade3-20261130`,
+`research/dossier-quality-manifest-cascade3.json`); prior-pass records
+untouched. Script cap CASCADE3_MAX_USD $10 (24k-token call accepted)
+was not approached.
+
+- Cascade: attempted 14 — written 11, rejected 3, gap_no_json 0.
+  Cost $0.0517 (`cascade3_total_usd` 0.05169440, stopped=None).
+- Written: BLR Belarus, BMU Bermuda, CUW Curaçao, FJI Fiji, GRL
+  Greenland, MDA Moldova, MWI Malawi, PSE Palestinian Territories,
+  TCA Turks and Caicos Islands, TCD Chad, WLF Wallis and Futuna.
+- Still uncovered (3, by name — previous dossiers/scores retained):
+  FRA France (rejected: tangentialFactors historical-claim validation),
+  HND Honduras (rejected: historical-claim validation in summary +
+  outOfScopeNotes), TTO Trinidad and Tobago (rejected:
+  edit-narrative/pipeline-jargon validation in tangentialFactors +
+  outOfScopeNotes).
+- Leak preflight on the 11 written (rendered dossier, chrome-stripped
+  gate + assert_user_text_clean): 10 clean, 1 failing (MDA —
+  user_text_not_clean, numeric social-distance value 5.7 in
+  blindSummary/blindSourceSummaries). Repaired via the existing
+  numeric-rewrite lane (`leak_repair_20261130.rewrite_numbers`, mimo,
+  one attempt per field; backup
+  `analysis/leak_repair_cascade3_backup.json`): MDA blindSummary +
+  blindSourceSummaries[2] rewritten, re-verified clean (0 leaks),
+  cost $0.0010 (shared with the 3 ADM1 MDA siblings below). Scores
+  untouched. Post-repair preflight: 11/11 clean, partner dossiers clean.
+- Rerate (`RERATE3=1 dossier_quality_rerate.py`, own run dir/aggregate
+  `analysis/dossier_quality_rerate_cascade3.json`, fresh $10 cap,
+  seed = previous final, partners frozen from live previous finals):
+  66 calls — ok 58 / rejected 8 / transport_failure 0; spend $0.3583;
+  stopped=None. All 11 fully rerated (6 pairs attempted each).
+- Sync: 11 new country finals to data/countries.json (score =
+  iterativeScore = rerate_final, bands re-derived for FJI → Elevated
+  Risk and WLF → Reduced Risk, provenance recorded). Cumulative
+  fully-rerated country units in this cascade lineage: 137 previously
+  written + 11 = 148 of 151 cascade-flagged; of 233 countries, the
+  cascade-uncovered remainder is the 3 named above (FRA, HND, TTO).
+- Build/tests for this deploy: tools/build_data.py OK (233 countries,
+  3241 admin1 units); standard suite 40 passed; test_harness.py 83
+  passed; test_cascade3_gate.py 11 passed.
+- Cache: v=20261130m → v=20261130n (js/app.js, index.html).
+
+ADM1 cascade-3 rerate follows in adm1-rerun-report.md (371 written
+units); it is a separate pass/deploy with its own cache step.
+
+Commit: see git log (CASCADE-3 country data commit; this amendment is
+committed with it — hash recorded in the follow-up Report line).

@@ -9,12 +9,16 @@ is incomplete or leaky (gap_leak excluded in the rerate run) keep their
 previous score and are listed as uncovered. Updates scoreProvenance/ratedAt.
 Then tools/build_data.py recomputes bands/ranks/meta. Sequential, locked RMW.
 """
-import fcntl, json, sys
+import fcntl, json, os, sys
 from datetime import date
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
-AGG = HERE / "analysis" / "dossier_quality_rerate_broader.json"
+# RERATE3=1 selects the CASCADE-3 country aggregate/provenance; defaults unchanged.
+RERATE3 = os.environ.get("RERATE3") == "1"
+AGG = HERE / "analysis" / (
+    "dossier_quality_rerate_cascade3.json" if RERATE3
+    else "dossier_quality_rerate_broader.json")
 TODAY = date.today().isoformat()
 
 def sync(kind, path, finals):
@@ -29,11 +33,19 @@ def sync(kind, path, finals):
         rec["score"] = pu["rerate_final"]
         rec["iterativeScore"] = pu["rerate_final"]
         rec["ratedAt"] = TODAY
-        rec["scoreProvenance"] = (
-            "Broader rerun pairwise re-rate (dossier-quality-rerate-20261130): "
-            "rebuilt dossier under general 2026-11-30 rules, focal-only "
-            "decaying-average updates seeded at previous final; see "
-            "broader-rerun-report.md")
+        if RERATE3:
+            rec["scoreProvenance"] = (
+                f"Cascade-3 rerate (dossier-quality-rerate-cascade3-20261130): "
+                f"seed {pu.get('seed_previous_final'):.6f} -> "
+                f"final {pu['rerate_final']:.6f}, "
+                f"n_pairs_ok {pu.get('n_pairs_ok')}/{pu.get('n_pairs_completed')}; "
+                f"see cascade-3 amendment in all-countries-rerun-report.md")
+        else:
+            rec["scoreProvenance"] = (
+                "Broader rerun pairwise re-rate (dossier-quality-rerate-20261130): "
+                "rebuilt dossier under general 2026-11-30 rules, focal-only "
+                "decaying-average updates seeded at previous final; see "
+                "broader-rerun-report.md")
         n += 1
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1))
