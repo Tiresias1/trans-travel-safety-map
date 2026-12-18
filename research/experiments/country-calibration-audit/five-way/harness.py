@@ -737,7 +737,24 @@ _NAME_STOP = frozenset({"province", "region", "district", "autonomous",
                         "north", "south", "east", "west", "central", "new",
                         "state", "city", "county", "prefecture", "governorate",
                         "territory", "division", "proper", "island", "capital",
-                        "national", "states", "saint", "trans"})
+                        "national", "states", "saint", "trans",
+                        # CASCADE-3 set R (cascade2-remainder-diagnosis.md):
+                        # plural/adjectival gaps (islands/territories vs
+                        # stopped singulars; southern/northern/western/
+                        # eastern vs stopped north/south/east/west) plus
+                        # division-type/landscape words in constant subject
+                        # use. `united` and set-D singletons deliberately
+                        # NOT added. Tokens are matched lower-cased against
+                        # _name_tokens (>=4-letter, case-preserved surface),
+                        # so plurals/adjectivals must be listed explicitly.
+                        # Full focal/parent names are added as terms
+                        # independently of _NAME_STOP, so exact-name
+                        # matching is unaffected.
+                        "municipality", "islands", "territories",
+                        "centre", "administrative", "federal", "republic",
+                        "highlands", "rural", "point", "cross",
+                        "southern", "northern", "western", "eastern",
+                        "other", "oblast"})
 
 # Constant renderer chrome (ADM1 template) stripped before leak gating:
 # the header literally contains "NATIONAL" and the DATA STATUS block

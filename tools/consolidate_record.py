@@ -286,6 +286,33 @@ RULES FOR THIS PASS (consolidation, not compression):
    worded as 'unresolved'/'not sourced' — never as pipeline outcomes). Number
    of <p> per field is at most 12 (hard cap validated in tools/build_data.py — a 13th paragraph is REJECTED) but each paragraph must carry a real finding.
 
+4b. OUTPUT COMPLETENESS / LENGTH FLOOR (CASCADE-3, 2026-12-18) — the CASCADE-2
+   remainder diagnosis found stub summaries (well under half the existing
+   summary's length) and truncated/echoed JSON as leading failure classes:
+   (a) LENGTH FLOOR: the regenerated `summary` must be at least as long as
+   the existing summary supplied in the user prompt where that summary was
+   substantial — never a stub. Carry every claim the inventory supports;
+   if the inventory is genuinely thin, say so explicitly inside the
+   paragraphs rather than padding, but never collapse a substantial
+   existing summary to a fraction of its length.
+   (b) PARAGRAPH STRUCTURE: every visible AND blind field is 1-12 closed
+   `<p>...</p>` paragraphs (open and close every paragraph; no bare text,
+   no unclosed `<p>`). A field with zero or more than 12 paragraphs, or any
+   unclosed paragraph, is REJECTED by the validator.
+   (c) JSON COMPLETENESS: output ONLY the complete JSON object, all eight
+   keys present. No prose reasoning, no analysis preamble, no tool-call
+   echo, no markdown fences, no trailing commentary — and never stop
+   mid-object: a truncated object is a failed generation.
+   (d) REINFORCED BANS in VISIBLE fields: no blind/anonymisation vocabulary
+   whatever (never "state/province", "parent nation", "administering
+   state", "parent government" — use the real names); no historical
+   overreach (never frame violence/persecution/discrimination as
+   historical/ended/a thing of the past without dated evidence — an
+   undocumented present is not a safe present); no meta/edit narrative
+   (never "the previous profile/summary", "deleted records", "at fetch
+   time", pipeline jargon of any kind). These are hard validator
+   rejections, not style preferences.
+
 5. VISIBLE fields use REAL NAMES — the actual country, territory, ministry,
    court. The anonymisation vocabulary (state/province, parent nation,
    administering state, national instead of federal) belongs ONLY to the blind
@@ -337,7 +364,8 @@ RULES FOR THIS PASS (consolidation, not compression):
    ("stands under the national framework: ...", naming in visible text the
    actual parent country) unless the region text already does.
 
-Output ONLY a JSON object:
+Output ONLY the complete JSON object (all eight keys; no prose, no fences,
+no tool-call echo; never truncated — see rule 4b):
 {{\"summary\": \"...\", \"tangentialFactors\": \"...\", \"localsOnly\": \"...\",
   \"outOfScopeNotes\": \"...\", \"blindSummary\": \"...\",
   \"blindTangential\": \"...\", \"blindLocalsOnly\": \"...\",

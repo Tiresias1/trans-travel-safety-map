@@ -142,6 +142,25 @@ def call_v3(model_key: str, system_text: str, user_text: str) -> dict:
     return _call(SINGLE_MODELS[model_key], system_text, user_text,
                  max_tokens=16000, effort="medium")
 
+# CASCADE-3 (2026-12-18): the cascade generation lane observed six
+# gap_no_json truncations at exactly the call_v3/call_v4 16,000 output-token
+# cap (4 ADM1 + MDA/PSE country; cascade2-remainder-diagnosis.md). The
+# cascade writer therefore uses 24,000 max_tokens: tools/consolidate_record.py
+# call_llm escalates the SAME lane model (xiaomi/mimo-v2.6-flash, its MODEL
+# default) up to a 24,000 ceiling on empty-content retries, which is the
+# strongest in-repo evidence that value is accepted for this model. No other
+# lane is changed (call_v3/call_v4 stay at 16,000). If a future provider
+# rejects 24,000, the failure surfaces as gap_transport on that record and
+# this constant is the single place to lower.
+CASCADE_MAX_TOKENS = 24000
+
+
+def call_v4_cascade(model_key: str, system_text: str, user_text: str) -> dict:
+    """Cascade generation call: call_v4 settings with CASCADE_MAX_TOKENS."""
+    return _call(SINGLE_MODELS[model_key], system_text, user_text,
+                 max_tokens=CASCADE_MAX_TOKENS, effort="medium")
+
+
 def call_v4(model_key: str, system_text: str, user_text: str) -> dict:
     """Provider wrapper for the v4 structured instrument.
 
