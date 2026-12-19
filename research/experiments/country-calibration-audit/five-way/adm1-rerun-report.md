@@ -5545,3 +5545,103 @@ pid 1212247, no pre-existing pid found/duplicated; log
 Commit: see git log (CASCADE-2 ADM1 final data commit; this report
 amendment is committed with it — hash recorded in the follow-up
 Report line).
+
+## CASCADE-3 amendment — ADM1 scope, pass 1 partial deploy (2026-12-19, cap-stopped)
+
+Third cascade pass over the 410 ADM1 units uncovered by CASCADE-2
+(397 rejected + 13 gap_no_json), via `CASCADE3=1
+dossier_quality_cascade.py adm1` into its own run dir/manifest
+(`dossier-quality-cascade-adm1-cascade3-20261130` /
+`research/dossier-quality-manifest-adm1-cascade3.json`); prior-pass
+records untouched. Fresh cascade cap $10 was not approached; the
+80 in-cascade leak_repair_remediated units are included in the
+written set below.
+
+### Cascade
+
+- Attempted 410 — written 371, rejected 28, gap_no_json 11.
+- Session/cumulative cascade spend: $0.8450 (`cascade3_total_usd`
+  0.8450454656, `cascade3_stopped=None`), incl. leak_repair_remediated
+  $0.0510 (80 units). Rejected: 25 pre_gate + Kirinyaga [32016919B58720683486854]
+  and Saint John Figtree [52472329B19766585583682]
+  (blind_gate_repair_failed) + Delta Amacuro [42786344B20573203446638]
+  (blind_gate_post_repair). Gap_no_json units are listed by name in
+  the final amendment below (39 rejected/gap total).
+
+### Leak preflight / repair (newly written, before rerate)
+
+- Rendered-dossier gate (chrome-stripped `find_identity_leaks` +
+  `assert_user_text_clean`) on all 371 written ADM1 dossiers (plus
+  all 1,057 focal+partner dossiers in the rerate schedule): 368 ADM1
+  written clean; 3 failing on user_text_not_clean only — Dubasari
+  [25212430B37177221829666], Floresti [25212430B38040597710669],
+  Soldanesti [25212430B52468939139965] — all via the parent MDA
+  country framework (numeric social-distance value 5.7 in MDA's
+  blindSummary/blindSourceSummaries; the same defect flagged the
+  MDA country focal). Repaired once at the MDA country record via
+  the existing numeric-rewrite lane (see all-countries-rerun-report
+  CASCADE-3 amendment): all 3 ADM1 dossiers, the MDA country dossier,
+  and the 6 other MDA sibling partner dossiers then re-verified
+  clean (0 leaks). Shared repair cost $0.0010. Scores untouched.
+  Post-repair preflight: 371/371 ADM1 written clean, 382/382 written
+  (country+ADM1) clean.
+
+### Rerate pass 1
+
+- `RERATE3=1 dossier_quality_rerate.py adm1` (setsid pid 111521, own
+  run dir/aggregate `analysis/dossier_quality_rerate_adm1_cascade3.json`,
+  frozen pre-sync seeds/partners from
+  `runs/dossier-quality-rerate-adm1-20261130/frozen-presync.json`,
+  fresh $10 cap; log `runs/rerate3-adm1.log`): preflight
+  `changed_units=371 schedule_calls=2212` — exactly the
+  CASCADE-3-written ADM1 scope (excludes the 792 CASCADE-2 written
+  already rerated, the 39 CASCADE-3 rejected/gap units, and all
+  country scope). 2,212 calls scheduled (371 focals; singleton-parent
+  units fewer partners).
+- Cap-stopped cleanly (not completion) at iteration 2,181 of 2,212
+  (31 call slots remaining) — ok 1,900 / rejected 281 /
+  transport_failure 0 (TF=0 verified in the adopted aggregate; no
+  strip/rerun needed).
+- Session spend $10.0022 (`total_usd` 10.00221997180; stopped=
+  MAX_USD_RERATE 10.00 (fresh cap)). Per-unit: 371 scheduled, 365
+  fully rerated, 6 partial/uncovered (named below; completed in the
+  fresh-cap follow-up pass deployed next).
+
+### Sync / cumulative (pass 1)
+
+- Synced: 365 new ADM1 finals to data/admin1.json (score =
+  iterativeScore = rerate_final, band re-derived, provenance
+  source `dossier-quality-rerate-adm1-cascade3-20261130`). Partial
+  units keep previous finals.
+- Cumulative fully rerated ADM1: 2,144 + 365 = 2,509 of 3,241 units
+  (cascade lineage: 2,509 of 2,554 flagged). Expected 2,515/3,241
+  once the 6 pass-1 remainder units complete in the follow-up pass.
+
+### Cost (ADM1 scope this pass)
+
+- Cascade $0.8450 + leak repair $0.0010 (shared with country scope) +
+  rerate pass 1 $10.0022 = $10.8482 (rerate at its fresh $10 cap).
+
+### Build / tests / deploy (pass 1)
+
+- tools/build_data.py → OK (233 countries, 3241 admin1 units).
+- Standard suite: 40 passed. test_harness.py: 83 passed.
+  test_cascade3_gate.py: 11 passed.
+- Cache: v=20261130n → v=20261130o (js/app.js, index.html).
+- Credential gate on staged diff: clean (no key material).
+
+### Still uncovered after pass 1 — rerate remainder (6)
+
+- NORTH REGION (SGP) [49756563B73572011151336] — rerate pairs 5/6, ok 4
+- Cayo (BLZ) [66346737B25506523624111] — rerate pairs 0/6, ok 0
+- Copán (HND) [10453824B73363653217090] — rerate pairs 0/6, ok 0
+- Mwanza (TZA) [36957248B97200142584881] — rerate pairs 0/6, ok 0
+- Long Island (BHS) [57655419B2318826838910] — rerate pairs 0/6, ok 0
+- Erzincan (TUR) [25984515B21238382887484] — rerate pairs 0/6, ok 0
+
+The 39 CASCADE-3 rejected/gap_no_json units remain uncovered by name
+in the final amendment below (listed there).
+
+Commit: see git log (CASCADE-3 ADM1 pass-1 data commit; this report
+amendment is committed with it — hash recorded in the follow-up
+Report line).
