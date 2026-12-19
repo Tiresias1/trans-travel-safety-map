@@ -5645,3 +5645,103 @@ in the final amendment below (listed there).
 Commit: see git log (CASCADE-3 ADM1 pass-1 data commit; this report
 amendment is committed with it — hash recorded in the follow-up
 Report line).
+
+## CASCADE-3 ADM1 final amendment — 371 written fully rerated (2026-12-19, completed)
+
+Final amendment to the CASCADE-3 ADM1 pass-1 partial deploy above
+(commit `c1fba46f`). Cascade: attempted 410 — written 371, rejected
+28, gap_no_json 11 (cascade spend $0.8450 incl. 80
+leak_repair_remediated $0.0510; rejected = 25 pre_gate + Kirinyaga
+[32016919B58720683486854] and Saint John Figtree
+[52472329B19766585583682] blind_gate_repair_failed + Delta Amacuro
+[42786344B20573203446638] blind_gate_post_repair). Leak preflight:
+378/382 written dossiers clean on first pass (country+ADM1); the 4
+failures (MDA country + Dubasari/Floresti/Soldanesti ADM1) shared one
+numeric defect repaired via the existing numeric-rewrite lane
+($0.0010, backup `analysis/leak_repair_cascade3_backup.json`);
+post-repair 382/382 clean. Rerate (per-unit totals over both passes):
+2,212 iterations — ok 1,930 / rejected 282 / transport_failure 0;
+cumulative CASCADE-3 ADM1 rerate spend $10.1565 (`total_usd`
+10.15647080680).
+
+### Passes
+
+- Pass 1 (pid 111521, `runs/rerate3-adm1.log`, fresh $10 cap):
+  cap-stopped at 2,181/2,212 calls — ok 1,900 / rejected 281 / TF 0;
+  session $10.0022; 365 finals synced (deploy `c1fba46f`, cache
+  v=20261130o).
+- Pass 2 (pid 1014629, `runs/rerate3-adm1-pass2.log`, fresh $10 cap,
+  resume via completed-triple skip, frozen partners unchanged; no
+  previously-synced final recomputed): 31 calls — ok 30 / rejected 1
+  / TF 0; session $0.1543 (cumulative $10.15647080680); clean
+  completion, stopped=None. The 6 pass-1 remainder units completed:
+  NORTH REGION (SGP) 6/6 ok 5, Cayo (BLZ) 6/6 ok 6, Copán (HND) 6/6
+  ok 5, Mwanza (TZA) 6/6 ok 6, Long Island (BHS) 6/6 ok 6,
+  Erzincan (TUR) 6/6 ok 6.
+
+### Sync / cumulative
+
+- Synced pass 2: the 6 new ADM1 finals (only those 6 scores changed
+  vs `c1fba46f`). CASCADE-3 written fully rerated: 365 + 6 = 371/371.
+- Cumulative fully rerated ADM1: 2,144 + 371 = 2,515 of 3,241 units
+  (cascade lineage: 2,515 of 2,554 flagged). Total finals synced in
+  CASCADE-3: 11 country + 371 ADM1 = 382.
+
+### Build / tests / deploy (pass 2)
+
+- tools/build_data.py → OK (233 countries, 3241 admin1 units).
+- Standard suite: 40 passed. test_harness.py: 83 passed.
+  test_cascade3_gate.py: 11 passed.
+- Cache: v=20261130o → v=20261130p (js/app.js, index.html).
+- Credential gate on staged diff: clean (no key material).
+- Pre-pass-2 state backed up as `*.before-pass2.json` (aggregate,
+  manifest, pair-history), left uncommitted.
+
+### Still uncovered by name — CASCADE-3 rejected/gap (39)
+
+- Nuristan (AFG) [12653393B50755551382850] — cascade rejected
+- San Fernando (TTO) [22272344B37363472324960] — cascade rejected
+- BEJA (PRT) [24955722B69535494870966] — cascade rejected
+- Obock (DJI) [25444519B8926294731251] — cascade rejected
+- Kütahya (TUR) [25984515B47044460443496] — cascade gap_no_json
+- Inhambane (MOZ) [27363107B61969177237563] — cascade rejected
+- Kirinyaga (KEN) [32016919B58720683486854] — cascade rejected
+- São Lourenço dos Órgãos (CPV) [35879248B32254847060203] — cascade rejected
+- Prachin Buri Province (THA) [36821470B81436549800024] — cascade gap_no_json
+- South Pemba (TZA) [36957248B25003810903493] — cascade rejected
+- Zanzibar Urban/West (TZA) [36957248B66874645654546] — cascade gap_no_json
+- Delta Amacuro (VEN) [42786344B20573203446638] — cascade rejected
+- Anse Boile (SYC) [4304713B33324691861484] — cascade gap_no_json
+- Taiwan Province (CHN) [43563684B32372453033755] — cascade rejected
+- Shanghai Municipality (CHN) [43563684B32591653033375] — cascade gap_no_json
+- Fukuoka Prefecture (JPN) [47310658B84955483384411] — cascade rejected
+- Saitama (JPN) [47310658B92659408322453] — cascade rejected
+- Tavastia Proper (FIN) [49019192B65986062820565] — cascade rejected
+- Ngaraard (PLW) [51375826B48991434772650] — cascade rejected
+- Raa (MDV) [51498476B18155918690693] — cascade rejected
+- Saint John Figtree (KNA) [52472329B19766585583682] — cascade rejected
+- Quetzaltenango (GTM) [53557124B53470403358651] — cascade rejected
+- Eastern Highlands Province (PNG) [602756B92248307115505] — cascade rejected
+- Shirak (ARM) [6114869B14983463018500] — cascade gap_no_json
+- Ho Chi Minh (VNM) [63759600B80663352659785] — cascade gap_no_json
+- Missouri (USA) [66186276B13694661525286] — cascade rejected
+- Massachusetts (USA) [66186276B15934532614691] — cascade gap_no_json
+- Stann Creek (BLZ) [66346737B48775360277934] — cascade rejected
+- Cuvette (COG) [67827341B35635210457277] — cascade rejected
+- Solothurn (CHE) [70761945B36749553910786] — cascade rejected
+- Saint John (ATG) [74100532B54588500691901] — cascade gap_no_json
+- Imbabura (ECU) [780006B18414364413556] — cascade rejected
+- Cotopaxi (ECU) [780006B34708550650195] — cascade rejected
+- Newfoundland and Labrador (CAN) [82249235B96958463903898] — cascade gap_no_json
+- Provincia de Coclé (PAN) [82927092B90628020941788] — cascade rejected
+- Syddanmark (DNK) [84455774B68755790009873] — cascade rejected
+- Nordjylland (DNK) [84455774B84842167963849] — cascade rejected
+- Cankuzo (BDI) [87207978B60812330206497] — cascade gap_no_json
+- Sipaliwini (SUR) [93550828B83086528091097] — cascade rejected
+
+Machine record: `research/dossier-quality-manifest-adm1-cascade3.json`
+(28 rejected + 11 gap_no_json with per-unit problems/status).
+
+Commit: see git log (CASCADE-3 ADM1 final data commit; this report
+amendment is committed with it — hash recorded in the follow-up
+Report line).

@@ -1,10 +1,10 @@
 {
  "run_id": "dossier-quality-rerate-adm1-cascade3-20261130",
- "created": "2026-12-19T22:47:24.694341+00:00",
+ "created": "2026-12-19T23:30:46.210997+00:00",
  "seed": 20261127,
  "repeats": 2,
- "stopped": "MAX_USD_RERATE 10.00 (fresh cap) reached at session spend 10.00221997180, cumulative 10.00221997180",
- "total_usd": "10.00221997180",
+ "stopped": null,
+ "total_usd": "10.15647080680",
  "per_unit": {
   "66186276B86072070009793:Puerto Rico": {
    "kind": "admin1",
@@ -4392,11 +4392,11 @@
    "name": "NORTH REGION",
    "tier": "farthest-from-equilibrium",
    "seed_previous_final": 0.658333,
-   "rerate_final": 0.6673811968000001,
-   "n_pairs_completed": 5,
-   "n_pairs_ok": 4,
-   "fully_rerated": false,
-   "cost_usd": "0.022149158"
+   "rerate_final": 0.6559049574400001,
+   "n_pairs_completed": 6,
+   "n_pairs_ok": 5,
+   "fully_rerated": true,
+   "cost_usd": "0.028948220"
   },
   "66346737B25506523624111:Cayo": {
    "kind": "admin1",
@@ -4404,11 +4404,11 @@
    "name": "Cayo",
    "tier": "farthest-from-equilibrium",
    "seed_previous_final": 0.607143,
-   "rerate_final": 0.607143,
-   "n_pairs_completed": 0,
-   "n_pairs_ok": 0,
-   "fully_rerated": false,
-   "cost_usd": "0"
+   "rerate_final": 0.614182254592,
+   "n_pairs_completed": 6,
+   "n_pairs_ok": 6,
+   "fully_rerated": true,
+   "cost_usd": "0.027906996"
   },
   "10453824B73363653217090:Copán": {
    "kind": "admin1",
@@ -4416,11 +4416,11 @@
    "name": "Copán",
    "tier": "farthest-from-equilibrium",
    "seed_previous_final": 0.284875,
-   "rerate_final": 0.284875,
-   "n_pairs_completed": 0,
-   "n_pairs_ok": 0,
-   "fully_rerated": false,
-   "cost_usd": "0"
+   "rerate_final": 0.2842726400000001,
+   "n_pairs_completed": 6,
+   "n_pairs_ok": 5,
+   "fully_rerated": true,
+   "cost_usd": "0.037295208"
   },
   "36957248B97200142584881:Mwanza": {
    "kind": "admin1",
@@ -4428,11 +4428,11 @@
    "name": "Mwanza",
    "tier": "farthest-from-equilibrium",
    "seed_previous_final": 0.200812,
-   "rerate_final": 0.200812,
-   "n_pairs_completed": 0,
-   "n_pairs_ok": 0,
-   "fully_rerated": false,
-   "cost_usd": "0"
+   "rerate_final": 0.24254502092800004,
+   "n_pairs_completed": 6,
+   "n_pairs_ok": 6,
+   "fully_rerated": true,
+   "cost_usd": "0.030927214"
   },
   "57655419B2318826838910:Long Island": {
    "kind": "admin1",
@@ -4440,11 +4440,11 @@
    "name": "Long Island",
    "tier": "farthest-from-equilibrium",
    "seed_previous_final": 0.424206,
-   "rerate_final": 0.424206,
-   "n_pairs_completed": 0,
-   "n_pairs_ok": 0,
-   "fully_rerated": false,
-   "cost_usd": "0"
+   "rerate_final": 0.4025316976640001,
+   "n_pairs_completed": 6,
+   "n_pairs_ok": 6,
+   "fully_rerated": true,
+   "cost_usd": "0.025940476"
   },
   "25984515B21238382887484:Erzincan": {
    "kind": "admin1",
@@ -4452,11 +4452,11 @@
    "name": "Erzincan",
    "tier": "farthest-from-equilibrium",
    "seed_previous_final": 0.256912,
-   "rerate_final": 0.256912,
-   "n_pairs_completed": 0,
-   "n_pairs_ok": 0,
-   "fully_rerated": false,
-   "cost_usd": "0"
+   "rerate_final": 0.299826019328,
+   "n_pairs_completed": 6,
+   "n_pairs_ok": 6,
+   "fully_rerated": true,
+   "cost_usd": "0.025381879"
   }
  },
  "iterations": [
@@ -47449,6 +47449,647 @@
     "rating": 0.74,
     "old_score": 0.649226496,
     "new_score": 0.6673811968000001
+   }
+  },
+  {
+   "iteration": 2182,
+   "repeat": 2,
+   "focal": "49756563B73572011151336:NORTH REGION",
+   "partner": "49756563B55738899153180:NORTH-EAST REGION",
+   "model": "qwen",
+   "A_region": "49756563B55738899153180:NORTH-EAST REGION",
+   "B_region": "49756563B73572011151336:NORTH REGION",
+   "status": "ok",
+   "cost_usd": "0.006799062",
+   "A_rating": 0.61,
+   "B_rating": 0.61,
+   "update": {
+    "region": "49756563B73572011151336:NORTH REGION",
+    "update_number": 5,
+    "alpha": 0.2,
+    "rating": 0.61,
+    "old_score": 0.6673811968000001,
+    "new_score": 0.6559049574400001
+   }
+  },
+  {
+   "iteration": 2183,
+   "repeat": 1,
+   "focal": "66346737B25506523624111:Cayo",
+   "partner": "BLZ:country",
+   "model": "muse",
+   "A_region": "66346737B25506523624111:Cayo",
+   "B_region": "BLZ:country",
+   "status": "ok",
+   "cost_usd": "0.001984304",
+   "A_rating": 0.66,
+   "B_rating": 0.69,
+   "update": {
+    "region": "66346737B25506523624111:Cayo",
+    "update_number": 1,
+    "alpha": 0.2,
+    "rating": 0.66,
+    "old_score": 0.607143,
+    "new_score": 0.6177144
+   }
+  },
+  {
+   "iteration": 2184,
+   "repeat": 1,
+   "focal": "66346737B25506523624111:Cayo",
+   "partner": "66346737B48775360277934:Stann Creek",
+   "model": "haiku",
+   "A_region": "66346737B48775360277934:Stann Creek",
+   "B_region": "66346737B25506523624111:Cayo",
+   "status": "ok",
+   "cost_usd": "0.0068247",
+   "A_rating": 0.6,
+   "B_rating": 0.58,
+   "update": {
+    "region": "66346737B25506523624111:Cayo",
+    "update_number": 2,
+    "alpha": 0.2,
+    "rating": 0.58,
+    "old_score": 0.6177144,
+    "new_score": 0.61017152
+   }
+  },
+  {
+   "iteration": 2185,
+   "repeat": 1,
+   "focal": "66346737B25506523624111:Cayo",
+   "partner": "66346737B22858594960980:Toledo",
+   "model": "glm",
+   "A_region": "66346737B25506523624111:Cayo",
+   "B_region": "66346737B22858594960980:Toledo",
+   "status": "ok",
+   "cost_usd": "0.00327804",
+   "A_rating": 0.59,
+   "B_rating": 0.57,
+   "update": {
+    "region": "66346737B25506523624111:Cayo",
+    "update_number": 3,
+    "alpha": 0.2,
+    "rating": 0.59,
+    "old_score": 0.61017152,
+    "new_score": 0.606137216
+   }
+  },
+  {
+   "iteration": 2186,
+   "repeat": 2,
+   "focal": "66346737B25506523624111:Cayo",
+   "partner": "BLZ:country",
+   "model": "deepseek",
+   "A_region": "BLZ:country",
+   "B_region": "66346737B25506523624111:Cayo",
+   "status": "ok",
+   "cost_usd": "0.0042011",
+   "A_rating": 0.6,
+   "B_rating": 0.58,
+   "update": {
+    "region": "66346737B25506523624111:Cayo",
+    "update_number": 4,
+    "alpha": 0.2,
+    "rating": 0.58,
+    "old_score": 0.606137216,
+    "new_score": 0.6009097728
+   }
+  },
+  {
+   "iteration": 2187,
+   "repeat": 2,
+   "focal": "66346737B25506523624111:Cayo",
+   "partner": "66346737B48775360277934:Stann Creek",
+   "model": "mimo",
+   "A_region": "66346737B48775360277934:Stann Creek",
+   "B_region": "66346737B25506523624111:Cayo",
+   "status": "ok",
+   "cost_usd": "0.00453672",
+   "A_rating": 0.65,
+   "B_rating": 0.66,
+   "update": {
+    "region": "66346737B25506523624111:Cayo",
+    "update_number": 5,
+    "alpha": 0.2,
+    "rating": 0.66,
+    "old_score": 0.6009097728,
+    "new_score": 0.61272781824
+   }
+  },
+  {
+   "iteration": 2188,
+   "repeat": 2,
+   "focal": "66346737B25506523624111:Cayo",
+   "partner": "66346737B22858594960980:Toledo",
+   "model": "qwen",
+   "A_region": "66346737B22858594960980:Toledo",
+   "B_region": "66346737B25506523624111:Cayo",
+   "status": "ok",
+   "cost_usd": "0.007082132",
+   "A_rating": 0.58,
+   "B_rating": 0.62,
+   "update": {
+    "region": "66346737B25506523624111:Cayo",
+    "update_number": 6,
+    "alpha": 0.2,
+    "rating": 0.62,
+    "old_score": 0.61272781824,
+    "new_score": 0.614182254592
+   }
+  },
+  {
+   "iteration": 2189,
+   "repeat": 1,
+   "focal": "10453824B73363653217090:Copán",
+   "partner": "HND:country",
+   "model": "glm",
+   "A_region": "HND:country",
+   "B_region": "10453824B73363653217090:Copán",
+   "status": "ok",
+   "cost_usd": "0.00315967",
+   "A_rating": 0.2,
+   "B_rating": 0.19,
+   "update": {
+    "region": "10453824B73363653217090:Copán",
+    "update_number": 1,
+    "alpha": 0.2,
+    "rating": 0.19,
+    "old_score": 0.284875,
+    "new_score": 0.2659
+   }
+  },
+  {
+   "iteration": 2190,
+   "repeat": 1,
+   "focal": "10453824B73363653217090:Copán",
+   "partner": "10453824B36949426591135:Lempira",
+   "model": "mimo",
+   "A_region": "10453824B36949426591135:Lempira",
+   "B_region": "10453824B73363653217090:Copán",
+   "status": "rejected",
+   "cost_usd": "0.01008406"
+  },
+  {
+   "iteration": 2191,
+   "repeat": 1,
+   "focal": "10453824B73363653217090:Copán",
+   "partner": "10453824B33911095974475:Santa Bárbara",
+   "model": "qwen",
+   "A_region": "10453824B73363653217090:Copán",
+   "B_region": "10453824B33911095974475:Santa Bárbara",
+   "status": "ok",
+   "cost_usd": "0.01100861",
+   "A_rating": 0.3,
+   "B_rating": 0.27,
+   "update": {
+    "region": "10453824B73363653217090:Copán",
+    "update_number": 2,
+    "alpha": 0.2,
+    "rating": 0.3,
+    "old_score": 0.2659,
+    "new_score": 0.27272
+   }
+  },
+  {
+   "iteration": 2192,
+   "repeat": 2,
+   "focal": "10453824B73363653217090:Copán",
+   "partner": "HND:country",
+   "model": "haiku",
+   "A_region": "10453824B73363653217090:Copán",
+   "B_region": "HND:country",
+   "status": "ok",
+   "cost_usd": "0.0070554",
+   "A_rating": 0.28,
+   "B_rating": 0.24,
+   "update": {
+    "region": "10453824B73363653217090:Copán",
+    "update_number": 3,
+    "alpha": 0.2,
+    "rating": 0.28,
+    "old_score": 0.27272,
+    "new_score": 0.27417600000000003
+   }
+  },
+  {
+   "iteration": 2193,
+   "repeat": 2,
+   "focal": "10453824B73363653217090:Copán",
+   "partner": "10453824B36949426591135:Lempira",
+   "model": "deepseek",
+   "A_region": "10453824B73363653217090:Copán",
+   "B_region": "10453824B36949426591135:Lempira",
+   "status": "ok",
+   "cost_usd": "0.003249664",
+   "A_rating": 0.28,
+   "B_rating": 0.3,
+   "update": {
+    "region": "10453824B73363653217090:Copán",
+    "update_number": 4,
+    "alpha": 0.2,
+    "rating": 0.28,
+    "old_score": 0.27417600000000003,
+    "new_score": 0.27534080000000005
+   }
+  },
+  {
+   "iteration": 2194,
+   "repeat": 2,
+   "focal": "10453824B73363653217090:Copán",
+   "partner": "10453824B33911095974475:Santa Bárbara",
+   "model": "muse",
+   "A_region": "10453824B73363653217090:Copán",
+   "B_region": "10453824B33911095974475:Santa Bárbara",
+   "status": "ok",
+   "cost_usd": "0.002737804",
+   "A_rating": 0.32,
+   "B_rating": 0.3,
+   "update": {
+    "region": "10453824B73363653217090:Copán",
+    "update_number": 5,
+    "alpha": 0.2,
+    "rating": 0.32,
+    "old_score": 0.27534080000000005,
+    "new_score": 0.2842726400000001
+   }
+  },
+  {
+   "iteration": 2195,
+   "repeat": 1,
+   "focal": "36957248B97200142584881:Mwanza",
+   "partner": "TZA:country",
+   "model": "luna",
+   "A_region": "TZA:country",
+   "B_region": "36957248B97200142584881:Mwanza",
+   "status": "ok",
+   "cost_usd": "0.00626055",
+   "A_rating": 0.29,
+   "B_rating": 0.31,
+   "update": {
+    "region": "36957248B97200142584881:Mwanza",
+    "update_number": 1,
+    "alpha": 0.2,
+    "rating": 0.31,
+    "old_score": 0.200812,
+    "new_score": 0.2226496
+   }
+  },
+  {
+   "iteration": 2196,
+   "repeat": 1,
+   "focal": "36957248B97200142584881:Mwanza",
+   "partner": "36957248B25003810903493:South Pemba",
+   "model": "haiku",
+   "A_region": "36957248B97200142584881:Mwanza",
+   "B_region": "36957248B25003810903493:South Pemba",
+   "status": "ok",
+   "cost_usd": "0.0068023",
+   "A_rating": 0.26,
+   "B_rating": 0.15,
+   "update": {
+    "region": "36957248B97200142584881:Mwanza",
+    "update_number": 2,
+    "alpha": 0.2,
+    "rating": 0.26,
+    "old_score": 0.2226496,
+    "new_score": 0.23011968
+   }
+  },
+  {
+   "iteration": 2197,
+   "repeat": 1,
+   "focal": "36957248B97200142584881:Mwanza",
+   "partner": "36957248B13188202009922:North Pemba",
+   "model": "deepseek",
+   "A_region": "36957248B13188202009922:North Pemba",
+   "B_region": "36957248B97200142584881:Mwanza",
+   "status": "ok",
+   "cost_usd": "0.003026608",
+   "A_rating": 0.22,
+   "B_rating": 0.27,
+   "update": {
+    "region": "36957248B97200142584881:Mwanza",
+    "update_number": 3,
+    "alpha": 0.2,
+    "rating": 0.27,
+    "old_score": 0.23011968,
+    "new_score": 0.238095744
+   }
+  },
+  {
+   "iteration": 2198,
+   "repeat": 2,
+   "focal": "36957248B97200142584881:Mwanza",
+   "partner": "TZA:country",
+   "model": "mimo",
+   "A_region": "TZA:country",
+   "B_region": "36957248B97200142584881:Mwanza",
+   "status": "ok",
+   "cost_usd": "0.01054942",
+   "A_rating": 0.26,
+   "B_rating": 0.28,
+   "update": {
+    "region": "36957248B97200142584881:Mwanza",
+    "update_number": 4,
+    "alpha": 0.2,
+    "rating": 0.28,
+    "old_score": 0.238095744,
+    "new_score": 0.24647659520000004
+   }
+  },
+  {
+   "iteration": 2199,
+   "repeat": 2,
+   "focal": "36957248B97200142584881:Mwanza",
+   "partner": "36957248B25003810903493:South Pemba",
+   "model": "glm",
+   "A_region": "36957248B97200142584881:Mwanza",
+   "B_region": "36957248B25003810903493:South Pemba",
+   "status": "ok",
+   "cost_usd": "0.002018732",
+   "A_rating": 0.28,
+   "B_rating": 0.21,
+   "update": {
+    "region": "36957248B97200142584881:Mwanza",
+    "update_number": 5,
+    "alpha": 0.2,
+    "rating": 0.28,
+    "old_score": 0.24647659520000004,
+    "new_score": 0.25318127616
+   }
+  },
+  {
+   "iteration": 2200,
+   "repeat": 2,
+   "focal": "36957248B97200142584881:Mwanza",
+   "partner": "36957248B13188202009922:North Pemba",
+   "model": "muse",
+   "A_region": "36957248B97200142584881:Mwanza",
+   "B_region": "36957248B13188202009922:North Pemba",
+   "status": "ok",
+   "cost_usd": "0.002269604",
+   "A_rating": 0.2,
+   "B_rating": 0.13,
+   "update": {
+    "region": "36957248B97200142584881:Mwanza",
+    "update_number": 6,
+    "alpha": 0.2,
+    "rating": 0.2,
+    "old_score": 0.25318127616,
+    "new_score": 0.24254502092800004
+   }
+  },
+  {
+   "iteration": 2201,
+   "repeat": 1,
+   "focal": "57655419B2318826838910:Long Island",
+   "partner": "BHS:country",
+   "model": "luna",
+   "A_region": "57655419B2318826838910:Long Island",
+   "B_region": "BHS:country",
+   "status": "ok",
+   "cost_usd": "0.00301791",
+   "A_rating": 0.49,
+   "B_rating": 0.49,
+   "update": {
+    "region": "57655419B2318826838910:Long Island",
+    "update_number": 1,
+    "alpha": 0.2,
+    "rating": 0.49,
+    "old_score": 0.424206,
+    "new_score": 0.4373648
+   }
+  },
+  {
+   "iteration": 2202,
+   "repeat": 1,
+   "focal": "57655419B2318826838910:Long Island",
+   "partner": "57655419B31009871091546:Cat Island",
+   "model": "haiku",
+   "A_region": "57655419B2318826838910:Long Island",
+   "B_region": "57655419B31009871091546:Cat Island",
+   "status": "ok",
+   "cost_usd": "0.0067753",
+   "A_rating": 0.35,
+   "B_rating": 0.38,
+   "update": {
+    "region": "57655419B2318826838910:Long Island",
+    "update_number": 2,
+    "alpha": 0.2,
+    "rating": 0.35,
+    "old_score": 0.4373648,
+    "new_score": 0.41989184
+   }
+  },
+  {
+   "iteration": 2203,
+   "repeat": 1,
+   "focal": "57655419B2318826838910:Long Island",
+   "partner": "57655419B87015583910143:Exuma",
+   "model": "muse",
+   "A_region": "57655419B2318826838910:Long Island",
+   "B_region": "57655419B87015583910143:Exuma",
+   "status": "ok",
+   "cost_usd": "0.002218904",
+   "A_rating": 0.41,
+   "B_rating": 0.44,
+   "update": {
+    "region": "57655419B2318826838910:Long Island",
+    "update_number": 3,
+    "alpha": 0.2,
+    "rating": 0.41,
+    "old_score": 0.41989184,
+    "new_score": 0.41791347200000006
+   }
+  },
+  {
+   "iteration": 2204,
+   "repeat": 2,
+   "focal": "57655419B2318826838910:Long Island",
+   "partner": "BHS:country",
+   "model": "deepseek",
+   "A_region": "57655419B2318826838910:Long Island",
+   "B_region": "BHS:country",
+   "status": "ok",
+   "cost_usd": "0.002819064",
+   "A_rating": 0.42,
+   "B_rating": 0.44,
+   "update": {
+    "region": "57655419B2318826838910:Long Island",
+    "update_number": 4,
+    "alpha": 0.2,
+    "rating": 0.42,
+    "old_score": 0.41791347200000006,
+    "new_score": 0.4183307776000001
+   }
+  },
+  {
+   "iteration": 2205,
+   "repeat": 2,
+   "focal": "57655419B2318826838910:Long Island",
+   "partner": "57655419B31009871091546:Cat Island",
+   "model": "qwen",
+   "A_region": "57655419B31009871091546:Cat Island",
+   "B_region": "57655419B2318826838910:Long Island",
+   "status": "ok",
+   "cost_usd": "0.009190182",
+   "A_rating": 0.36,
+   "B_rating": 0.33,
+   "update": {
+    "region": "57655419B2318826838910:Long Island",
+    "update_number": 5,
+    "alpha": 0.2,
+    "rating": 0.33,
+    "old_score": 0.4183307776000001,
+    "new_score": 0.4006646220800001
+   }
+  },
+  {
+   "iteration": 2206,
+   "repeat": 2,
+   "focal": "57655419B2318826838910:Long Island",
+   "partner": "57655419B87015583910143:Exuma",
+   "model": "glm",
+   "A_region": "57655419B2318826838910:Long Island",
+   "B_region": "57655419B87015583910143:Exuma",
+   "status": "ok",
+   "cost_usd": "0.001919116",
+   "A_rating": 0.41,
+   "B_rating": 0.44,
+   "update": {
+    "region": "57655419B2318826838910:Long Island",
+    "update_number": 6,
+    "alpha": 0.2,
+    "rating": 0.41,
+    "old_score": 0.4006646220800001,
+    "new_score": 0.4025316976640001
+   }
+  },
+  {
+   "iteration": 2207,
+   "repeat": 1,
+   "focal": "25984515B21238382887484:Erzincan",
+   "partner": "TUR:country",
+   "model": "luna",
+   "A_region": "TUR:country",
+   "B_region": "25984515B21238382887484:Erzincan",
+   "status": "ok",
+   "cost_usd": "0.004140785",
+   "A_rating": 0.24,
+   "B_rating": 0.23,
+   "update": {
+    "region": "25984515B21238382887484:Erzincan",
+    "update_number": 1,
+    "alpha": 0.2,
+    "rating": 0.23,
+    "old_score": 0.256912,
+    "new_score": 0.25152959999999996
+   }
+  },
+  {
+   "iteration": 2208,
+   "repeat": 1,
+   "focal": "25984515B21238382887484:Erzincan",
+   "partner": "25984515B57889067347253:Hakkâri",
+   "model": "muse",
+   "A_region": "25984515B57889067347253:Hakkâri",
+   "B_region": "25984515B21238382887484:Erzincan",
+   "status": "ok",
+   "cost_usd": "0.002330404",
+   "A_rating": 0.3,
+   "B_rating": 0.29,
+   "update": {
+    "region": "25984515B21238382887484:Erzincan",
+    "update_number": 2,
+    "alpha": 0.2,
+    "rating": 0.29,
+    "old_score": 0.25152959999999996,
+    "new_score": 0.25922367999999996
+   }
+  },
+  {
+   "iteration": 2209,
+   "repeat": 1,
+   "focal": "25984515B21238382887484:Erzincan",
+   "partner": "25984515B40631498613339:Kars",
+   "model": "qwen",
+   "A_region": "25984515B40631498613339:Kars",
+   "B_region": "25984515B21238382887484:Erzincan",
+   "status": "ok",
+   "cost_usd": "0.007317562",
+   "A_rating": 0.22,
+   "B_rating": 0.27,
+   "update": {
+    "region": "25984515B21238382887484:Erzincan",
+    "update_number": 3,
+    "alpha": 0.2,
+    "rating": 0.27,
+    "old_score": 0.25922367999999996,
+    "new_score": 0.261378944
+   }
+  },
+  {
+   "iteration": 2210,
+   "repeat": 2,
+   "focal": "25984515B21238382887484:Erzincan",
+   "partner": "TUR:country",
+   "model": "glm",
+   "A_region": "TUR:country",
+   "B_region": "25984515B21238382887484:Erzincan",
+   "status": "ok",
+   "cost_usd": "0.003410694",
+   "A_rating": 0.3,
+   "B_rating": 0.3,
+   "update": {
+    "region": "25984515B21238382887484:Erzincan",
+    "update_number": 4,
+    "alpha": 0.2,
+    "rating": 0.3,
+    "old_score": 0.261378944,
+    "new_score": 0.2691031552
+   }
+  },
+  {
+   "iteration": 2211,
+   "repeat": 2,
+   "focal": "25984515B21238382887484:Erzincan",
+   "partner": "25984515B57889067347253:Hakkâri",
+   "model": "mimo",
+   "A_region": "25984515B57889067347253:Hakkâri",
+   "B_region": "25984515B21238382887484:Erzincan",
+   "status": "ok",
+   "cost_usd": "0.00506767",
+   "A_rating": 0.4,
+   "B_rating": 0.41,
+   "update": {
+    "region": "25984515B21238382887484:Erzincan",
+    "update_number": 5,
+    "alpha": 0.2,
+    "rating": 0.41,
+    "old_score": 0.2691031552,
+    "new_score": 0.29728252416
+   }
+  },
+  {
+   "iteration": 2212,
+   "repeat": 2,
+   "focal": "25984515B21238382887484:Erzincan",
+   "partner": "25984515B40631498613339:Kars",
+   "model": "deepseek",
+   "A_region": "25984515B40631498613339:Kars",
+   "B_region": "25984515B21238382887484:Erzincan",
+   "status": "ok",
+   "cost_usd": "0.003114764",
+   "A_rating": 0.27,
+   "B_rating": 0.31,
+   "update": {
+    "region": "25984515B21238382887484:Erzincan",
+    "update_number": 6,
+    "alpha": 0.2,
+    "rating": 0.31,
+    "old_score": 0.29728252416,
+    "new_score": 0.299826019328
    }
   }
  ]
