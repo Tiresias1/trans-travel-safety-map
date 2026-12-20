@@ -22,10 +22,13 @@ sys.path.insert(0, str(HERE))
 import harness as H  # noqa: E402
 from build_data import band_label  # noqa: E402
 
-# RERATE3=1 selects the CASCADE-3 aggregate/source; defaults unchanged.
+# RERATE3=1 selects the CASCADE-3 aggregate/source; RERATE4=1 (takes
+# precedence) selects the CASCADE-4 aggregate/source; defaults unchanged.
 RERATE3 = os.environ.get("RERATE3") == "1"
+RERATE4 = os.environ.get("RERATE4") == "1"
 AGG = HERE / "analysis" / (
-    "dossier_quality_rerate_adm1_cascade3.json" if RERATE3
+    "dossier_quality_rerate_adm1_cascade4.json" if RERATE4
+    else "dossier_quality_rerate_adm1_cascade3.json" if RERATE3
     else "dossier_quality_rerate_adm1.json")
 AGG_APPEND = HERE / "analysis" / "dossier_quality_rerate_adm1_append.json"
 
@@ -53,7 +56,8 @@ def main() -> int:
         rec["iterativeScore"] = final
         rec["band"] = band_label(final)
         rec["scoreProvenance"] = {
-            "source": ("dossier-quality-rerate-adm1-cascade3-20261130"
+            "source": ("dossier-quality-rerate-adm1-cascade4-20261130"
+                       if RERATE4 else "dossier-quality-rerate-adm1-cascade3-20261130"
                        if RERATE3 else "dossier-quality-rerate-adm1-20261130"),
             "seed_previous_final": pu.get("seed_previous_final"),
             "rerate_final": final,

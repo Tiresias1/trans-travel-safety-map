@@ -5745,3 +5745,59 @@ Machine record: `research/dossier-quality-manifest-adm1-cascade3.json`
 Commit: see git log (CASCADE-3 ADM1 final data commit; this report
 amendment is committed with it — hash recorded in the follow-up
 Report line).
+
+## CASCADE-4 amendment — ADM1 scope, justified subset (2026-12-19, completed)
+
+Diagnosis first (`cascade4-remainder-diagnosis.md`): of the 39
+CASCADE-3 remainders, only gap_no_json (11) and stage2_length_collapse
+(18) have a rational retry basis — (a) stochastic parse failures
+(tails show closed objects failing strict JSON parse, far below the
+24,000-token cap), (b) collapses now addressed by a general numeric
+length-target fix in `tools/consolidate_record.py:build_user` (the
+model previously saw only 600 chars of the existing summary and could
+not gauge the floor rule 4b(a) required). True-leak gate failures
+(3) and stage-1 prose-validator failures (7 ADM1) were excluded by
+design; regeneration there would reproduce systematic failures.
+
+- Generation (`CASCADE4=1 dossier_quality_cascade.py adm1`, own run
+  dir `runs/dossier-quality-cascade-adm1-cascade4-20261130/`,
+  manifest `research/dossier-quality-manifest-adm1-cascade4.json`,
+  fresh $10 cap not approached): attempted 29 — written 28, rejected
+  0, gap_no_json 1 (Nuristan). Spend $0.0692. No leak-repair
+  remediation needed.
+- Leak preflight on the 28 written (rendered, chrome-stripped gate +
+  assert_user_text_clean): 28/28 clean. No repair lane needed.
+- Rerate (`RERATE4=1 dossier_quality_rerate.py adm1`, own run dir /
+  aggregate `dossier_quality_rerate_adm1_cascade4.json`, frozen
+  presync from live previous finals, fresh $10 cap): 168 calls —
+  ok 151 / rejected 17 / transport_failure 0; spend $0.8166;
+  stopped=None. 28/28 fully rerated.
+- Sync: 28 finals to data/admin1.json (score = iterativeScore =
+  rerate_final, bands re-derived, provenance recorded). Cumulative
+  fully rerated ADM1: 2,515 + 28 = 2,543 of 3,241 (cascade lineage
+  2,543 of 2,554 flagged).
+- Build/tests: build_data OK (233 countries, 3241 admin1); standard
+  suite 40 passed; test_harness.py 83 passed; test_cascade3_gate.py
+  11 passed; new test_cascade4_gate.py 7 passed.
+- Cache: v=20261130p → v=20261130q (js/app.js, index.html).
+
+### Still uncovered by name — CASCADE-4 (11 ADM1)
+
+Excluded by decision (never retried): Kirinyaga (KEN)
+[32016919B58720683486854] blind_gate_repair_failed true leak;
+Saint John Figtree (KNA) [52472329B19766585583682]
+blind_gate_repair_failed true leak; Delta Amacuro (VEN)
+[42786344B20573203446638] blind_gate_post_repair ('delta' token);
+San Fernando (TTO) [22272344B37363472324960] VIS_ANON;
+BEJA (PRT) [24955722B69535494870966] VIS_ANON;
+Inhambane (MOZ) [27363107B61969177237563] NATIONAL_DISPLACED;
+Eastern Highlands Province (PNG) [602756B92248307115505]
+NATIONAL_DISPLACED; Missouri (USA) [66186276B13694661525286]
+META_NARRATIVE; Solothurn (CHE) [70761945B36749553910786]
+META_NARRATIVE; Sipaliwini (SUR) [93550828B83086528091097]
+HISTORICAL_OVERREACH.
+Retried in CASCADE-4 scope, still gap_no_json (1): Nuristan (AFG)
+[12653393B50755551382850].
+
+Commit: see git log (CASCADE-4 ADM1 data commit; this amendment is
+committed with it — hash recorded in the follow-up Report line).

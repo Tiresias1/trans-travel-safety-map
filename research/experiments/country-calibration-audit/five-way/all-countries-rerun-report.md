@@ -301,3 +301,17 @@ units); it is a separate pass/deploy with its own cache step.
 
 Commit: see git log (CASCADE-3 country data commit; this amendment is
 committed with it — hash recorded in the follow-up Report line).
+
+## CASCADE-4 amendment — country scope, empty subset (2026-12-19)
+
+Diagnosis (`cascade4-remainder-diagnosis.md`): the 3 CASCADE-3 country
+remainders are all stage-1 prose-validator failures — FRA France
+(HISTORICAL_OVERREACH in tangentialFactors), HND Honduras
+(HISTORICAL_OVERREACH in summary + outOfScopeNotes), TTO Trinidad and
+Tobago (META_NARRATIVE edit-jargon in tangentialFactors +
+outOfScopeNotes). Rule 4b(d) already reinforced exactly these bans in
+CASCADE-3; there is no new general lever evidenced by the persisted
+fields, so the justified CASCADE-4 country subset is empty and no
+country generation was run. The 3 remain uncovered by name (previous
+dossiers/scores retained). Cumulative fully-rerated country units in
+the cascade lineage unchanged: 148 of 151 cascade-flagged.

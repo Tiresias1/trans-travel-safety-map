@@ -465,11 +465,29 @@ def build_user(rec, parent_summ=""):
         lines.append(f"PARENT FRAMEWORK (context only — the national record and the "
                      f"pairwise parent bundle already carry it; DO NOT restate any of it "
                      f"in this region's summary): {parent_summ}")
+    _cur = str(rec.get("summary", "") or "")
     if parent_summ:
         lines.append("CURRENT SUMMARY (style and continuity reference ONLY — its national/federal "
-                     "content is outdated and must NOT be carried forward): " + rec.get("summary", "")[:600])
+                     "content is outdated and must NOT be carried forward): " + _cur[:600])
     else:
-        lines.append(f"CURRENT SUMMARY (for continuity): {rec.get('summary','')[:900]}")
+        lines.append(f"CURRENT SUMMARY (for continuity): {_cur[:900]}")
+    # CASCADE-4 (2026-12-19, general): numeric length target. Rule 4b(a)
+    # stated the floor qualitatively, yet 18 CASCADE-3 attempts still
+    # collapsed below half the existing summary — the existing text the
+    # model sees is truncated to 600/900 chars, so it cannot gauge the
+    # full length it must match. State the actual lengths: the existing
+    # summary's char count and the minimum (half) the regenerated
+    # summary must reach. No unit-specific content; applies to every
+    # record whose existing summary is substantial (>=500 chars, the
+    # same threshold as the collapse guard).
+    if len(_cur) >= 500:
+        lines.append(
+            f"LENGTH TARGET: the existing summary above is {len(_cur)} "
+            f"characters long (shown truncated). Your regenerated "
+            f"`summary` MUST be at least {len(_cur) // 2} characters — "
+            f"aim for roughly the existing length, carrying every claim "
+            f"the inventory supports. A stub summary under that floor "
+            f"is rejected.")
     lines.append("SOURCE CLAIM INVENTORY (include every substantive claim that passes the relevance gate):")
     kept, dropped = relevant_claims(rec)
     for i, s in enumerate(kept, 1):
