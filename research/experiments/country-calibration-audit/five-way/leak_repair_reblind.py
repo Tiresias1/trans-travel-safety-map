@@ -64,7 +64,7 @@ def _atomic_json(path: Path, doc) -> None:
 
 
 def _extract_json_object(content):
-    """Robust reply extraction (CASCADE-5): strict parse first; then strip
+    r"""Robust reply extraction (CASCADE-5): strict parse first; then strip
     markdown fences + greedy \{.*\}; then a string-aware (escape-tracking)
     balanced-brace scan for the last closed object. Returns the object or
     None. Purely a parse aid — callers still gate the value fully."""

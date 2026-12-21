@@ -1,0 +1,396 @@
+{
+ "run_id": "dossier-quality-rerate-cascade5-20261130",
+ "created": "2026-12-21T02:19:56.479544+00:00",
+ "seed": 20261127,
+ "repeats": 2,
+ "stopped": null,
+ "total_usd": "0.110561983",
+ "per_unit": {
+  "FRA": {
+   "kind": "country",
+   "rec_id": "FRA",
+   "name": "France",
+   "tier": "medium",
+   "seed_previous_final": 0.565033,
+   "rerate_final": 0.55517881344,
+   "n_pairs_completed": 6,
+   "n_pairs_ok": 5,
+   "fully_rerated": true,
+   "cost_usd": "0.040166225"
+  },
+  "HND": {
+   "kind": "country",
+   "rec_id": "HND",
+   "name": "Honduras",
+   "tier": "medium",
+   "seed_previous_final": 0.284127,
+   "rerate_final": 0.30079873536,
+   "n_pairs_completed": 6,
+   "n_pairs_ok": 5,
+   "fully_rerated": true,
+   "cost_usd": "0.030726813"
+  },
+  "TTO": {
+   "kind": "country",
+   "rec_id": "TTO",
+   "name": "Trinidad and Tobago",
+   "tier": "medium",
+   "seed_previous_final": 0.492008,
+   "rerate_final": 0.47527878144000013,
+   "n_pairs_completed": 6,
+   "n_pairs_ok": 5,
+   "fully_rerated": true,
+   "cost_usd": "0.039668945"
+  }
+ },
+ "iterations": [
+  {
+   "iteration": 1,
+   "repeat": 1,
+   "focal": "FRA",
+   "partner": "MYT",
+   "model": "haiku",
+   "A_region": "FRA",
+   "B_region": "MYT",
+   "status": "ok",
+   "cost_usd": "0.0070412",
+   "A_rating": 0.44,
+   "B_rating": 0.5,
+   "update": {
+    "region": "FRA",
+    "update_number": 1,
+    "alpha": 0.2,
+    "rating": 0.44,
+    "old_score": 0.565033,
+    "new_score": 0.5400264
+   }
+  },
+  {
+   "iteration": 2,
+   "repeat": 1,
+   "focal": "FRA",
+   "partner": "GLP",
+   "model": "qwen",
+   "A_region": "GLP",
+   "B_region": "FRA",
+   "status": "rejected",
+   "cost_usd": "0.01129145"
+  },
+  {
+   "iteration": 3,
+   "repeat": 1,
+   "focal": "FRA",
+   "partner": "VGB",
+   "model": "mimo",
+   "A_region": "VGB",
+   "B_region": "FRA",
+   "status": "ok",
+   "cost_usd": "0.00733446",
+   "A_rating": 0.63,
+   "B_rating": 0.56,
+   "update": {
+    "region": "FRA",
+    "update_number": 2,
+    "alpha": 0.2,
+    "rating": 0.56,
+    "old_score": 0.5400264,
+    "new_score": 0.54402112
+   }
+  },
+  {
+   "iteration": 4,
+   "repeat": 2,
+   "focal": "FRA",
+   "partner": "MYT",
+   "model": "luna",
+   "A_region": "MYT",
+   "B_region": "FRA",
+   "status": "ok",
+   "cost_usd": "0.005614425",
+   "A_rating": 0.56,
+   "B_rating": 0.48,
+   "update": {
+    "region": "FRA",
+    "update_number": 3,
+    "alpha": 0.2,
+    "rating": 0.48,
+    "old_score": 0.54402112,
+    "new_score": 0.531216896
+   }
+  },
+  {
+   "iteration": 5,
+   "repeat": 2,
+   "focal": "FRA",
+   "partner": "GLP",
+   "model": "glm",
+   "A_region": "GLP",
+   "B_region": "FRA",
+   "status": "ok",
+   "cost_usd": "0.00469999",
+   "A_rating": 0.78,
+   "B_rating": 0.72,
+   "update": {
+    "region": "FRA",
+    "update_number": 4,
+    "alpha": 0.2,
+    "rating": 0.72,
+    "old_score": 0.531216896,
+    "new_score": 0.5689735168
+   }
+  },
+  {
+   "iteration": 6,
+   "repeat": 2,
+   "focal": "FRA",
+   "partner": "VGB",
+   "model": "muse",
+   "A_region": "FRA",
+   "B_region": "VGB",
+   "status": "ok",
+   "cost_usd": "0.0041847",
+   "A_rating": 0.5,
+   "B_rating": 0.58,
+   "update": {
+    "region": "FRA",
+    "update_number": 5,
+    "alpha": 0.2,
+    "rating": 0.5,
+    "old_score": 0.5689735168,
+    "new_score": 0.55517881344
+   }
+  },
+  {
+   "iteration": 7,
+   "repeat": 1,
+   "focal": "HND",
+   "partner": "ESH",
+   "model": "luna",
+   "A_region": "ESH",
+   "B_region": "HND",
+   "status": "ok",
+   "cost_usd": "0.003177285",
+   "A_rating": 0.42,
+   "B_rating": 0.3,
+   "update": {
+    "region": "HND",
+    "update_number": 1,
+    "alpha": 0.2,
+    "rating": 0.3,
+    "old_score": 0.284127,
+    "new_score": 0.28730160000000005
+   }
+  },
+  {
+   "iteration": 8,
+   "repeat": 1,
+   "focal": "HND",
+   "partner": "KEN",
+   "model": "glm",
+   "A_region": "HND",
+   "B_region": "KEN",
+   "status": "ok",
+   "cost_usd": "0.0043976",
+   "A_rating": 0.3,
+   "B_rating": 0.22,
+   "update": {
+    "region": "HND",
+    "update_number": 2,
+    "alpha": 0.2,
+    "rating": 0.3,
+    "old_score": 0.28730160000000005,
+    "new_score": 0.28984128000000003
+   }
+  },
+  {
+   "iteration": 9,
+   "repeat": 1,
+   "focal": "HND",
+   "partner": "ZWE",
+   "model": "haiku",
+   "A_region": "ZWE",
+   "B_region": "HND",
+   "status": "ok",
+   "cost_usd": "0.0067003",
+   "A_rating": 0.25,
+   "B_rating": 0.3,
+   "update": {
+    "region": "HND",
+    "update_number": 3,
+    "alpha": 0.2,
+    "rating": 0.3,
+    "old_score": 0.28984128000000003,
+    "new_score": 0.29187302400000004
+   }
+  },
+  {
+   "iteration": 10,
+   "repeat": 2,
+   "focal": "HND",
+   "partner": "ESH",
+   "model": "deepseek",
+   "A_region": "HND",
+   "B_region": "ESH",
+   "status": "ok",
+   "cost_usd": "0.003920098",
+   "A_rating": 0.3,
+   "B_rating": 0.34,
+   "update": {
+    "region": "HND",
+    "update_number": 4,
+    "alpha": 0.2,
+    "rating": 0.3,
+    "old_score": 0.29187302400000004,
+    "new_score": 0.2934984192
+   }
+  },
+  {
+   "iteration": 11,
+   "repeat": 2,
+   "focal": "HND",
+   "partner": "KEN",
+   "model": "muse",
+   "A_region": "HND",
+   "B_region": "KEN",
+   "status": "ok",
+   "cost_usd": "0.002932088",
+   "A_rating": 0.33,
+   "B_rating": 0.23,
+   "update": {
+    "region": "HND",
+    "update_number": 5,
+    "alpha": 0.2,
+    "rating": 0.33,
+    "old_score": 0.2934984192,
+    "new_score": 0.30079873536
+   }
+  },
+  {
+   "iteration": 12,
+   "repeat": 2,
+   "focal": "HND",
+   "partner": "ZWE",
+   "model": "qwen",
+   "A_region": "ZWE",
+   "B_region": "HND",
+   "status": "rejected",
+   "cost_usd": "0.009599442"
+  },
+  {
+   "iteration": 13,
+   "repeat": 1,
+   "focal": "TTO",
+   "partner": "MEX",
+   "model": "haiku",
+   "A_region": "TTO",
+   "B_region": "MEX",
+   "status": "ok",
+   "cost_usd": "0.0068896",
+   "A_rating": 0.38,
+   "B_rating": 0.48,
+   "update": {
+    "region": "TTO",
+    "update_number": 1,
+    "alpha": 0.2,
+    "rating": 0.38,
+    "old_score": 0.492008,
+    "new_score": 0.46960640000000003
+   }
+  },
+  {
+   "iteration": 14,
+   "repeat": 1,
+   "focal": "TTO",
+   "partner": "DOM",
+   "model": "glm",
+   "A_region": "TTO",
+   "B_region": "DOM",
+   "status": "ok",
+   "cost_usd": "0.00494325",
+   "A_rating": 0.47,
+   "B_rating": 0.52,
+   "update": {
+    "region": "TTO",
+    "update_number": 2,
+    "alpha": 0.2,
+    "rating": 0.47,
+    "old_score": 0.46960640000000003,
+    "new_score": 0.46968512000000007
+   }
+  },
+  {
+   "iteration": 15,
+   "repeat": 1,
+   "focal": "TTO",
+   "partner": "MDA",
+   "model": "deepseek",
+   "A_region": "TTO",
+   "B_region": "MDA",
+   "status": "rejected",
+   "cost_usd": "0.003690675"
+  },
+  {
+   "iteration": 16,
+   "repeat": 2,
+   "focal": "TTO",
+   "partner": "MEX",
+   "model": "mimo",
+   "A_region": "MEX",
+   "B_region": "TTO",
+   "status": "ok",
+   "cost_usd": "0.01052849",
+   "A_rating": 0.61,
+   "B_rating": 0.45,
+   "update": {
+    "region": "TTO",
+    "update_number": 3,
+    "alpha": 0.2,
+    "rating": 0.45,
+    "old_score": 0.46968512000000007,
+    "new_score": 0.4657480960000001
+   }
+  },
+  {
+   "iteration": 17,
+   "repeat": 2,
+   "focal": "TTO",
+   "partner": "DOM",
+   "model": "qwen",
+   "A_region": "TTO",
+   "B_region": "DOM",
+   "status": "ok",
+   "cost_usd": "0.01033502",
+   "A_rating": 0.47,
+   "B_rating": 0.52,
+   "update": {
+    "region": "TTO",
+    "update_number": 4,
+    "alpha": 0.2,
+    "rating": 0.47,
+    "old_score": 0.4657480960000001,
+    "new_score": 0.4665984768000001
+   }
+  },
+  {
+   "iteration": 18,
+   "repeat": 2,
+   "focal": "TTO",
+   "partner": "MDA",
+   "model": "luna",
+   "A_region": "TTO",
+   "B_region": "MDA",
+   "status": "ok",
+   "cost_usd": "0.00328191",
+   "A_rating": 0.51,
+   "B_rating": 0.45,
+   "update": {
+    "region": "TTO",
+    "update_number": 5,
+    "alpha": 0.2,
+    "rating": 0.51,
+    "old_score": 0.4665984768000001,
+    "new_score": 0.47527878144000013
+   }
+  }
+ ]
+}

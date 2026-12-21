@@ -5801,3 +5801,69 @@ Retried in CASCADE-4 scope, still gap_no_json (1): Nuristan (AFG)
 
 Commit: see git log (CASCADE-4 ADM1 data commit; this amendment is
 committed with it — hash recorded in the follow-up Report line).
+
+## CASCADE-5 amendment — ADM1 scope, final 11 residuals (2026-12-21, completed)
+
+Runtime-derived scope was exactly the 11 latest-non-written ADM1 residuals;
+no CASCADE-4 written or unrelated record was included. Together with the
+country amendment in `all-countries-rerun-report.md`, this completes all 14
+residuals authorized for CASCADE-5 through general fixes only.
+
+- Generation (`CASCADE5=1 CASCADE5_MAX_USD=10 dossier_quality_cascade.py
+  adm1`, own run dir `dossier-quality-cascade-adm1-cascade5-20261130` and
+  manifest `research/dossier-quality-manifest-adm1-cascade5.json`):
+  attempted 11 — written 11, rejected 0, gaps 0; exit 0;
+  `cascade5_stopped=None`. Manifest spend **$0.0246872304**, reconciled
+  exactly as 11 generation charges totaling $0.0236943504 plus four bounded
+  Delta Amacuro blind-field leak-repair calls totaling $0.00099288. Every
+  paid call is represented; there is no missing or double-counted spend.
+- Frozen schedule/preflight: the actual RERATE5 construction was mirrored
+  offline before spend. Eleven focals × (parent + two siblings) × two
+  repeats = **66 calls / 44 unique dossiers**. All 44 rendered focal and
+  partner dossiers passed the chrome-stripped identity-leak and
+  user-text gates; all 11 focals passed visible/blind validators. The run
+  copy of `frozen-presync.json` is byte-identical to the original pre-sync
+  snapshot (SHA-256
+  `c264ef481d6b23e877f58f4ecadae8843b9341fee07de0d26e862397b5e83278`);
+  seeds, priority, parent anchors and sibling partners were frozen, not
+  recomputed from synced live scores.
+- Rerate (`RERATE5=1 dossier_quality_rerate.py adm1`, own aggregate
+  `analysis/dossier_quality_rerate_adm1_cascade5.json`, fresh $10 session
+  cap): 66 calls — ok 53 / rejected 13 / **transport_failure 0**; spend
+  **$0.329683276**; `stopped=None`; `rerate_uncovered=[]`. All 11 fully
+  rerated with 6 pairs completed each. Pair-history and the adopted
+  aggregate agree; stale per-iteration files were not used for judgment.
+- Sync: 11 finals to `data/admin1.json`; `score = iterativeScore =
+  rerate_final` and Cascade-5 provenance recorded. No band changed.
+  Missouri also lost `displaySummary` through the established cascade
+  `apply_write` behavior (only the eight dossier fields are written).
+
+| ADM1 record | Seed | Final | OK pairs | Band |
+|---|---:|---:|---:|---|
+| BEJA (`24955722B69535494870966`) | 0.774167 | 0.741640642560 | 5/6 | Reduced Risk (unchanged) |
+| Delta Amacuro (`42786344B20573203446638`) | 0.385833 | 0.377765196800 | 4/6 | High Risk (unchanged) |
+| Eastern Highlands Province (`602756B92248307115505`) | 0.265000 | 0.292320000000 | 4/6 | High Risk (unchanged) |
+| Inhambane (`27363107B61969177237563`) | 0.666758 | 0.645424076800 | 4/6 | Reduced Risk (unchanged) |
+| Kirinyaga (`32016919B58720683486854`) | 0.307757 | 0.307286571008 | 6/6 | High Risk (unchanged) |
+| Missouri (`66186276B13694661525286`) | 0.366820 | 0.346810777600 | 5/6 | High Risk (unchanged) |
+| Nuristan (`12653393B50755551382850`) | 0.062857 | 0.078616465408 | 6/6 | Severe Risk (unchanged) |
+| Saint John Figtree (`52472329B19766585583682`) | 0.480000 | 0.518832640000 | 6/6 | Elevated Risk (unchanged) |
+| San Fernando (`22272344B37363472324960`) | 0.470607 | 0.479539701760 | 5/6 | Elevated Risk (unchanged) |
+| Sipaliwini (`93550828B83086528091097`) | 0.551158 | 0.589995453440 | 5/6 | Elevated Risk (unchanged) |
+| Solothurn (`70761945B36749553910786`) | 0.764167 | 0.756213504000 | 3/6 | Reduced Risk (unchanged) |
+
+- Cumulative fully-rerated ADM1: 2,543 + 11 = **2,554 of 3,241**; cascade
+  lineage **2,554 of 2,554 flagged**. No ADM1 remainder from the original
+  14 CASCADE-5 residuals remains.
+- Combined ADM1 generation + rerate spend: **$0.3543705064**. Combined
+  CASCADE-5 country + ADM1 generation + rerate spend: **$0.4745968182**.
+- Final snapshot-to-live audit: no non-derived change outside the 14
+  intended country/ADM1 records. Other differences are confined to
+  build-derived ranks and parent `divisionSpread` (KEN/MOZ/SUR/TTO/USA);
+  sources and blind source summaries are unchanged.
+- Build/tests: `tools/build_data.py` OK (233 countries, 3241 admin1 units);
+  standard suite 40 passed; cascade suites 43 passed (25 CASCADE-5 plus 18
+  CASCADE-3/4); `test_harness.py` 83 passed.
+- Cache: v=20261130q → **v=20261130r** (`js/app.js` ×2, `index.html`).
+
+Commit: see git log (CASCADE-5 country + ADM1 data/report deploy commit).

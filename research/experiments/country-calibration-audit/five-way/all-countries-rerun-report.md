@@ -315,3 +315,48 @@ fields, so the justified CASCADE-4 country subset is empty and no
 country generation was run. The 3 remain uncovered by name (previous
 dossiers/scores retained). Cumulative fully-rerated country units in
 the cascade lineage unchanged: 148 of 151 cascade-flagged.
+
+## CASCADE-5 amendment — country scope, final 3 residuals (2026-12-21, completed)
+
+Machinery and the two pre-live safety fixes are committed in `d3b109ae`
+and `5a743253`. Runtime-derived scope was exactly the 3 latest-non-written
+country residuals (FRA/HND/TTO); no CASCADE-4 written or unrelated record
+was included. Only general evidence-based fixes were used; identity-leak
+detection was not weakened.
+
+- Generation (`CASCADE5=1 CASCADE5_MAX_USD=10 dossier_quality_cascade.py`,
+  own run dir `dossier-quality-cascade-cascade5-20261130` and manifest
+  `research/dossier-quality-manifest-cascade5.json`): attempted 3 —
+  written 3, rejected 0, gaps 0; exit 0. Spend $0.0096643288;
+  `cascade5_stopped=None`. FRA/HND/TTO had the eight dossier text fields
+  regenerated; generation did not alter sources or scores.
+- Offline validation of the written records: 3/3 passed the visible/blind
+  validators and rendered-dossier identity-leak/user-text gates. No repair
+  lane was needed.
+- Rerate (`RERATE5=1 dossier_quality_rerate.py`, own aggregate
+  `analysis/dossier_quality_rerate_cascade5.json`, previous-final seeds,
+  fresh $10 session cap): 18 calls — ok 15 / rejected 3 /
+  transport_failure 0; spend $0.110561983; `stopped=None`. All 3 fully
+  rerated: 6 pairs completed and 5 okay pairs for each country.
+- Sync: 3 finals to `data/countries.json`; `score = iterativeScore =
+  rerate_final`, `ratedAt=2026-12-21`, Cascade-5 provenance recorded.
+
+| Country | Seed | Final | OK pairs | Band |
+|---|---:|---:|---:|---|
+| France (`FRA`) | 0.565033 | 0.555178813440 | 5/6 | Elevated Risk (unchanged) |
+| Honduras (`HND`) | 0.284127 | 0.300798735360 | 5/6 | High Risk (unchanged) |
+| Trinidad and Tobago (`TTO`) | 0.492008 | 0.475278781440 | 5/6 | Elevated Risk (unchanged) |
+
+- Cumulative fully-rerated country units in this cascade lineage:
+  148 + 3 = **151 of 151 cascade-flagged**. No country remainder from the
+  original 14 CASCADE-5 residuals remains.
+- Combined country generation + rerate spend: **$0.1202263118**.
+- Final snapshot-to-live audit: only FRA/HND/TTO have non-derived changes;
+  all other country changes are build-derived ranks or `divisionSpread`.
+  Sources and blind source summaries are unchanged.
+- Build/tests: `tools/build_data.py` OK (233 countries, 3241 admin1 units);
+  standard suite 40 passed; cascade suites 43 passed (25 CASCADE-5 plus 18
+  CASCADE-3/4); `test_harness.py` 83 passed.
+- Cache: v=20261130q → **v=20261130r** (`js/app.js` ×2, `index.html`).
+
+Commit: see git log (CASCADE-5 country + ADM1 data/report deploy commit).
