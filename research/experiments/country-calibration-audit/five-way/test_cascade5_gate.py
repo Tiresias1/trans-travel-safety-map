@@ -92,6 +92,16 @@ class TestNationalDisplaced(unittest.TestCase):
         self.assertTrue(_problems(
             "<p>Own laws are not the national framework.</p>"))
 
+    def test_bare_and_second_assertive_clause_rejects(self):
+        # Final safety review P0-1: a no-comma bare-and second assertive
+        # clause must NOT evade rejection via the first clause's negation.
+        self.assertTrue(_problems(
+            "<p>Nothing in this dossier displaces the national layer and "
+            "local statutes displace the national framework.</p>"))
+        self.assertTrue(_problems(
+            "<p>No provision displaces the national layer and own laws "
+            "override the federal regime.</p>"))
+
     def test_mixed_sentence_assertive_clause_still_rejects(self):
         # Review fix: an earlier negated clause must not hide a later
         # assertive displacement in the same sentence.
@@ -166,6 +176,28 @@ class TestVisAnonRouting(unittest.TestCase):
         self.assertEqual(accrued, [Decimal("0.007")])
         self.assertEqual(info["usage"]["cost_usd"], "0.007")
         self.assertEqual(len(seen), 1)  # one bounded call
+
+    def test_vis_anon_repair_unparseable_content_still_costed_once(self):
+        # Final safety review P1-2: provider returns PAID usage then
+        # unparseable content; usage must be sunk BEFORE parsing so
+        # add_cost fires exactly once on the failure path.
+        orig = C.PM.call_v4_cascade
+
+        def fake(_model, system, user):
+            return _stub_reply("this is not json at all", cost="0.011")
+        C.PM.call_v4_cascade = fake
+        try:
+            accrued = []
+            fixed, info = C.vis_anon_repair(
+                {"summary": "<p>the parent state applies here.</p>"},
+                "admin1", {"name": "Xland", "iso3": "KEN"},
+                {"KEN": {"name": "Kenya"}}, accrued.append)
+        finally:
+            C.PM.call_v4_cascade = orig
+        self.assertIsNone(fixed)
+        self.assertEqual(info["status"], "transport_failure")
+        self.assertEqual(accrued, [Decimal("0.011")])  # exactly once
+        self.assertEqual(info["usage"]["cost_usd"], "0.011")
 
     def test_mixed_never_routes_through_repair(self):
         # vis_anon_repair is only invoked by main() behind this gate; assert

@@ -171,3 +171,21 @@ transport/parse errors persist as `no_json_retry_error` +
 status `gap_transport_retry_failed`, never a silent plain gap (tested).
 (4) VIS_ANON remediation marks `vis_anon_repair_remediated`, distinct
 from `leak_repair_remediated`.
+
+Final safety review addendum (2026-12-20, pre-generation must-fixes):
+- P0-1 (`tools/consolidate_record.py` `_negation_governs` branch (b)):
+  suppression now requires the matched displace-verb to be the FIRST
+  displace-verb after the negation cue; an earlier
+  `_NATIONAL_DISPLACE_VERB` match in the post-cue segment returns False.
+  Bare-and second assertive clauses ("Nothing ... displaces the national
+  layer and local statutes displace the national framework") now reject;
+  coordinated lists ("narrows, replaces or displaces ...") still pass.
+- P1-2 (`_deanon_provider` / `vis_anon_repair`): usage is sunk into the
+  caller's dict IMMEDIATELY after `PM.call_v4_cascade` returns, before
+  raw_response/JSON parsing, via an injected `usage_sink` closure; the
+  single `add_cost` call sites cost success and failure exactly once.
+  Stale `gate_only_leak_repair` docstring updated to the actual bounded
+  retry behavior.
+- Tests: `test_cascade5_gate` 25 tests (both P0-1 evasion strings +
+  intended-template regressions; P1-2 unparseable-but-paid stub costs
+  exactly once; prior success-cost test retained).

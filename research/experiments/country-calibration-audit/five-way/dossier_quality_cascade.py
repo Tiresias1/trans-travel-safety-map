@@ -237,8 +237,10 @@ def gate_only_leak_repair(out, kind, rec, countries, admin1, add_cost):
     """One leak-repair remediation pass for a gate-only failure.
 
     Routes ONLY the leaking blind fields through the existing lane
-    (leak_repair_reblind.rewrite_field -- one attempt per field, no
-    retries, length-sanity checked there). `add_cost(Decimal)` accounts
+    (leak_repair_reblind.rewrite_field: tolerant JSON parse, at most one
+    bounded parse/missing-empty retry, at most one post-rewrite
+    identity-leak feedback retry, length-sanity checked there; all
+    attempts cost-accounted). `add_cost(Decimal)` accounts
     any returned usage cost (same pattern as the leak-repair lanes).
     Returns (new_out, repair_info) on a fully successful field rewrite,
     else (None, repair_info); the caller re-runs the FULL validator
@@ -408,13 +410,19 @@ def _is_vis_anon_only(problems):
     return all("blind vocabulary in visible text" in str(p) for p in problems)
 
 
-def _deanon_provider(system, user):
+def _deanon_provider(system, user, usage_sink=None):
     """Injected provider for fix_record_deanon (CASCADE-5 review fix):
     one bounded PM.call_v4_cascade call, content parsed to a dict, usage
     (incl. cost_usd) returned so the caller cost-accounts every call.
-    Raises on transport/parse failure (caller records it distinctly)."""
+    Raises on transport/parse failure (caller records it distinctly).
+    Final safety review (P1-2): the usage sink is updated IMMEDIATELY
+    after the (paid) provider call returns, BEFORE any raw_response/
+    JSON/content parsing -- a parse failure can therefore never let
+    spend escape the caller's total/cap accounting."""
     res = PM.call_v4_cascade("mimo", system, user)
     usage = res.get("usage") or {}
+    if usage_sink is not None:
+        usage_sink.update(usage)
     raw = json.loads(res["raw_response"])
     content = ((raw.get("choices") or [{}])[0].get("message") or {}
                ).get("content") or ""
@@ -486,11 +494,19 @@ def vis_anon_repair(out, kind, rec, countries, add_cost):
         parent_name = str((countries.get(iso) or {}).get("name") or "")
     info = {"vis_anon_repair": True, "parent_name": parent_name}
     _usage = {}
+
+    def _provider(system, user):
+        # closure passes the vis_anon_repair _usage sink into the provider
+        # so usage is recorded before any parsing (P1-2); fix_record_deanon
+        # also updates usage_out from the returned usage on success.
+        return _deanon_provider(system, user, usage_sink=_usage)
     try:
         changes, problems = FV.fix_record_deanon(
             out, iso, parent_name=parent_name or None,
-            provider=_deanon_provider, usage_out=_usage)
+            provider=_provider, usage_out=_usage)
     except Exception as ex:
+        # single add_cost call site below covers BOTH success and failure
+        # exactly once (provider may have sunk usage before raising).
         if _usage.get("cost_usd"):
             add_cost(Decimal(str(_usage["cost_usd"])))
             info["usage"] = _usage

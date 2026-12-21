@@ -722,6 +722,16 @@ def _negation_governs(prefix):
     # Strip a leading <p> tag for the clause-initial subject test.
     seg_stripped = re.sub(r"^<p>\s*", "", seg)
     if re.match(r"(?:nothing|no|none)\b", seg_stripped, re.I):
+        # Final safety review (P0-1): suppress only when the matched verb
+        # is the FIRST displace-verb after the cue. An earlier displace
+        # verb in `after` means the negation already governed that verb --
+        # a later verb ("... displaces the national layer and local
+        # statutes displace the national framework") is a new assertive
+        # clause. Coordinated lists ("narrows, replaces or displaces")
+        # contain no earlier NATIONAL_DISPLACE_VERB match, so they still
+        # suppress.
+        if _NATIONAL_DISPLACE_VERB.search(after):
+            return False
         if ',' not in after:
             return True  # (b) quantified subject, single clause
         tail = after.rsplit(',', 1)[-1].strip()
