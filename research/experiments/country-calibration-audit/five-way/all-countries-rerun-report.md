@@ -359,4 +359,9 @@ detection was not weakened.
   CASCADE-3/4); `test_harness.py` 83 passed.
 - Cache: v=20261130q → **v=20261130r** (`js/app.js` ×2, `index.html`).
 
-Commit: see git log (CASCADE-5 country + ADM1 data/report deploy commit).
+Commit: `4bf534f2` (pushed to `origin/main`; cache `v=20261130r`).
+
+Final verification close-out (2026-12-21): the detached final harness exited
+0 with 83/83 tests passing (335.625s). Independent read-only review found no
+deployment blockers; its sole P2 chronology follow-up is recorded in
+`adm1-rerun-report.md`.

@@ -5866,4 +5866,26 @@ residuals authorized for CASCADE-5 through general fixes only.
   CASCADE-3/4); `test_harness.py` 83 passed.
 - Cache: v=20261130q → **v=20261130r** (`js/app.js` ×2, `index.html`).
 
-Commit: see git log (CASCADE-5 country + ADM1 data/report deploy commit).
+Commit: `4bf534f2` (pushed to `origin/main`; cache `v=20261130r`).
+
+### Post-push review close-out (2026-12-21)
+
+The detached final harness exited 0 with 83/83 tests passing (335.625s).
+Independent read-only review found no deployment blockers and verified the
+reported staged-set, score, cost, lineage, and cache claims against the
+supplied bounded audit artifacts.
+
+- **P2 follow-up — general evidence/chronology quality (non-blocking):** the
+  regenerated Missouri summary says an injunction was denied on 29 August
+  2023, “so” the law took effect on schedule, while giving 28 August 2023 as
+  the effective date; its caveat also calls 29 August immediately before that
+  effective date. The summary places counsel’s appeal announcement after the
+  2026 supreme-court decision, whereas the retained source summary dates it
+  to the 2024 trial ruling. These are unresolved source/chronology
+  consistency issues, not a license for a unit-specific prose edit. Record
+  them for a general generator/validator sweep of date ordering and
+  source-attribution chronology across generated dossiers, with any affected
+  records regenerated and rerated through the normal pipeline. No dossier
+  prose was hand-edited and no identity-leak check was weakened. Per
+  `README.md` ## Deployment, this flagged uncertainty is recorded here and
+  does not block the authorized deployment.
