@@ -263,13 +263,52 @@ def main():
 if __name__ == "__main__":
     main()
 
-def fix_record_deanon(rec: dict, iso: str) -> tuple[dict, list]:
+def fix_record_deanon(rec: dict, iso: str, parent_name: str = None,
+                    provider=None, usage_out=None) -> tuple[dict, list]:
     """Inverse vocabulary: map anonymisation vocabulary back to REAL names in
-    the visible fields of a model output (LLM lane, 2026-10-07 ruling)."""
+    the visible fields of a model output (LLM lane, 2026-10-07 ruling).
+    CASCADE-5 (2026-12-20): optional parent_name wins over DEANON_PARENT so
+    callers that know the real parent (the cascade has countries[iso]) never
+    fall back to the itself-VIS_ANON-matching default "the parent state".
+    CASCADE-5 review fix: optional provider(system, user) -> (parsed_dict,
+    usage_dict) injected by cost-accounting callers (the cascade passes
+    PM.call_v4_cascade parsed here) so every repair call's usage/cost is
+    returned via usage_out (a dict updated in place); default None keeps
+    the existing consolidate_record.call_llm behavior for other callers."""
     from consolidate_record import call_llm
-    P = DEANON_PARENT.get(iso, "the parent state")
+    P = parent_name or DEANON_PARENT.get(iso, "the parent state")
     vis = {k: rec[k] for k in ("summary", "tangentialFactors", "localsOnly",
                                "outOfScopeNotes") if rec.get(k)}
+    if provider is not None:
+        _system = "You repair jurisdiction dossiers. Visible fields must use REAL names."
+        _user = (
+        f"""These VISIBLE dossier fields wrongly use anonymisation vocabulary.
+Replace it with the jurisdiction's REAL names — the parent is {P!r}.
+  'the parent nation' -> {P!r} (possessives handled naturally)
+  'the administering state' -> {P!r}
+  'state/province(s)' meaning this jurisdiction -> 'territory'/'this territory'
+    (or the natural word for a {('country' if iso and '/' not in iso else 'region')});
+    references to OTHER jurisdictions' sub-units stay 'state/province'.
+Do not change any facts, numbers, dates, or structure.
+
+Return ONLY a JSON object with the same keys, corrected.\n\nINPUT:\n""" +
+        json.dumps(vis, ensure_ascii=False))
+        out, _usage = provider(_system, _user)
+        if usage_out is not None:
+            usage_out.update(_usage or {})
+        changes, problems = {}, []
+        DIG = re.compile(r"\d")
+        for k, new in out.items():
+            if k not in vis:
+                continue
+            new, old = str(new), str(vis[k])
+            if set(DIG.findall(new)) - set(DIG.findall(old)):
+                problems.append(f"{k}: digits invented")
+            elif len(new) > max(len(old) * 2, 8000):
+                problems.append(f"{k}: length blowup")
+            elif new != old:
+                changes[k] = new
+        return changes, problems
     out = call_llm(
         "You repair jurisdiction dossiers. Visible fields must use REAL names.",
         f"""These VISIBLE dossier fields wrongly use anonymisation vocabulary.

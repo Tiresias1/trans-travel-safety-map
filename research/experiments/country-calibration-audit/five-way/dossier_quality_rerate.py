@@ -67,38 +67,47 @@ RERATE3 = os.environ.get("RERATE3") == "1"
 # their own run dirs / aggregates. RERATE4 takes precedence over
 # RERATE3/RERATE2 when both are set.
 RERATE4 = os.environ.get("RERATE4") == "1"
-RUN_ID = (("dossier-quality-rerate-adm1-cascade4-20261130" if _ADM1
-           else "dossier-quality-rerate-cascade4-20261130") if RERATE4 else
-          (("dossier-quality-rerate-adm1-cascade3-20261130" if _ADM1
-           else "dossier-quality-rerate-cascade3-20261130") if RERATE3 else
-          ("dossier-quality-rerate-adm1-cascade2-20261130" if _ADM1
-           else "dossier-quality-rerate-cascade2-20261130") if RERATE2 else
+# RERATE5 (CASCADE-5, 2026-12-20): same pattern for cascade-5 writes.
+# RERATE5 takes precedence over RERATE4/RERATE3/RERATE2 when set. Own
+# run dir/aggregate/manifest, frozen-presync seeds/partners, fresh
+# session cap, no partner recomputation, zero-transport-failure
+# aggregate discipline (unchanged).
+RERATE5 = os.environ.get("RERATE5") == "1"
+def _rerate_id(suffix):
+    return (f"dossier-quality-rerate-adm1-{suffix}-20261130" if _ADM1
+            else f"dossier-quality-rerate-{suffix}-20261130")
+RUN_ID = (_rerate_id("cascade5") if RERATE5 else
+          _rerate_id("cascade4") if RERATE4 else
+          _rerate_id("cascade3") if RERATE3 else
+          _rerate_id("cascade2") if RERATE2 else
           ("dossier-quality-rerate-adm1-20261130" if _ADM1
-           else "dossier-quality-rerate-20261130")))
+           else "dossier-quality-rerate-20261130"))
 RUN_DIR = HERE / "runs" / RUN_ID
+def _rerate_agg(suffix):
+    return (f"dossier_quality_rerate_adm1_{suffix}.json" if _ADM1
+            else f"dossier_quality_rerate_{suffix}.json")
 AGGREGATE = HERE / "analysis" / (
-    ("dossier_quality_rerate_adm1_cascade4.json" if _ADM1
-     else "dossier_quality_rerate_cascade4.json") if RERATE4 else
-    (("dossier_quality_rerate_adm1_cascade3.json" if _ADM1
-     else "dossier_quality_rerate_cascade3.json") if RERATE3 else
-    ("dossier_quality_rerate_adm1_cascade2.json" if _ADM1
-     else "dossier_quality_rerate_cascade2.json") if RERATE2 else
+    _rerate_agg("cascade5") if RERATE5 else
+    _rerate_agg("cascade4") if RERATE4 else
+    _rerate_agg("cascade3") if RERATE3 else
+    _rerate_agg("cascade2") if RERATE2 else
     ("dossier_quality_rerate_adm1.json" if _ADM1
-     else "dossier_quality_rerate_broader.json")))
+     else "dossier_quality_rerate_broader.json"))
 # only-rec_id (append) mode never overwrites AGGREGATE: its per-call finals
 # accumulate in this separate file instead (leak-repair-20261128 guardrail).
 AGGREGATE_APPEND = HERE / "analysis" / (
     "dossier_quality_rerate_adm1_append.json" if _ADM1
     else "dossier_quality_rerate_append.json")
+def _rerate_manifest(suffix):
+    return (f"dossier-quality-manifest-adm1-{suffix}.json" if _ADM1
+            else f"dossier-quality-manifest-{suffix}.json")
 MANIFEST = HERE / "research" / (
-    ("dossier-quality-manifest-adm1-cascade4.json" if _ADM1
-     else "dossier-quality-manifest-cascade4.json") if RERATE4 else
-    (("dossier-quality-manifest-adm1-cascade3.json" if _ADM1
-     else "dossier-quality-manifest-cascade3.json") if RERATE3 else
-    ("dossier-quality-manifest-adm1-cascade2.json" if _ADM1
-     else "dossier-quality-manifest-cascade2.json") if RERATE2 else
+    _rerate_manifest("cascade5") if RERATE5 else
+    _rerate_manifest("cascade4") if RERATE4 else
+    _rerate_manifest("cascade3") if RERATE3 else
+    _rerate_manifest("cascade2") if RERATE2 else
     ("dossier-quality-manifest-adm1.json" if _ADM1
-     else "dossier-quality-manifest.json")))
+     else "dossier-quality-manifest.json"))
 SEED = 20261127
 REPEATS = 2
 MAX_USD_RERATE = Decimal("10.00")
@@ -160,7 +169,7 @@ def main():
     _frozen = None
     if ADM1:
         _fp = RUN_DIR / "frozen-presync.json"
-        if not _fp.exists() and (RERATE2 or RERATE3 or RERATE4):
+        if not _fp.exists() and (RERATE2 or RERATE3 or RERATE4 or RERATE5):
             _fp = (HERE / "runs" / "dossier-quality-rerate-adm1-20261130"
                    / "frozen-presync.json")
         if _fp.exists():

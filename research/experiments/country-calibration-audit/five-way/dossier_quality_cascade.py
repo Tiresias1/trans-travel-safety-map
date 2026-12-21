@@ -92,35 +92,64 @@ CASCADE2_RESULTS = HERE / "runs" / CASCADE2_RUN_ID / "results.jsonl"
 # Blind fields persisted on rejected attempts + eligible for leak repair.
 BLIND_FIELDS = ("blindSummary", "blindTangential", "blindLocalsOnly",
                 "blindOutOfScope")
-RUN_ID = (("dossier-quality-cascade-adm1-cascade4-20261130" if _ADM1
-           else "dossier-quality-cascade-cascade4-20261130") if CASCADE4 else
-          (("dossier-quality-cascade-adm1-cascade3-20261130" if _ADM1
-           else "dossier-quality-cascade-cascade3-20261130") if CASCADE3 else
-          (("dossier-quality-cascade-adm1-cascade2-20261130" if _ADM1
-            else "dossier-quality-cascade-cascade2-20261130") if CASCADE2 else
-           ("dossier-quality-cascade-adm1-20261130" if _ADM1
-            else "dossier-quality-cascade-20261130"))))
+# CASCADE-5 (2026-12-20): scope = latest-non-written records in classes
+# CASCADE-5 machinery changed (see cascade5_scope derivation below).
+# CASCADE5 takes precedence over CASCADE4/CASCADE3/CASCADE2. own run
+# dir/manifest; inherited 24k call + repair lanes. CASCADE5_MAX_USD
+# (default 10) caps spend the same way.
+CASCADE5 = os.environ.get("CASCADE5") == "1"
+CASCADE5_MAX_USD = Decimal(os.environ.get("CASCADE5_MAX_USD", "10"))
+CASCADE4_RUN_ID = ("dossier-quality-cascade-adm1-cascade4-20261130" if _ADM1
+                   else "dossier-quality-cascade-cascade4-20261130")
+CASCADE4_RESULTS = HERE / "runs" / CASCADE4_RUN_ID / "results.jsonl"
+# CASCADE-5 scope sources, latest-attempt-wins across generations.
+CASCADE5_ADM1_CASCADE3 = HERE / "runs" / "dossier-quality-cascade-adm1-cascade3-20261130" / "results.jsonl"
+CASCADE5_ADM1_CASCADE4 = HERE / "runs" / "dossier-quality-cascade-adm1-cascade4-20261130" / "results.jsonl"
+CASCADE5_COUNTRY_CASCADE3 = HERE / "runs" / "dossier-quality-cascade-cascade3-20261130" / "results.jsonl"
+# Stage-1 problem substrings that mark a CASCADE-5-eligible prose class.
+_CASCADE5_PROBLEM_CLASSES = (
+    ("blind vocabulary in visible text", "VIS_ANON"),
+    ("claims the national framework does not govern", "NATIONAL_DISPLACED"),
+    ("edit-narrative/pipeline jargon", "META_NARRATIVE"),
+    ("claims the harm ended", "HISTORICAL_OVERREACH"),
+)
+_CASCADE5_BLIND_STAGES = ("blind_gate", "blind_gate_repair_failed",
+                          "blind_gate_post_repair")
+def _run_id(suffix):
+    return (f"dossier-quality-cascade-adm1-{suffix}-20261130" if _ADM1
+            else f"dossier-quality-cascade-{suffix}-20261130")
+RUN_ID = (_run_id("cascade5") if CASCADE5 else
+          _run_id("cascade4") if CASCADE4 else
+          _run_id("cascade3") if CASCADE3 else
+          _run_id("cascade2") if CASCADE2 else
+          ("dossier-quality-cascade-adm1-20261130" if _ADM1
+           else "dossier-quality-cascade-20261130"))
 RUN_DIR = HERE / "runs" / RUN_ID
 RESULTS = RUN_DIR / "results.jsonl"
 LOCK = RUN_DIR / "writer.lock"
 SWEEP_AGG = HERE / "analysis" / (
     "dossier_quality_sweep_adm1.json" if _ADM1
     else "dossier_quality_sweep.json")
+def _manifest_name(suffix):
+    return (f"dossier-quality-manifest-adm1-{suffix}.json" if _ADM1
+            else f"dossier-quality-manifest-{suffix}.json")
 MANIFEST = HERE / "research" / (
-    ("dossier-quality-manifest-adm1-cascade4.json" if _ADM1
-     else "dossier-quality-manifest-cascade4.json") if CASCADE4 else
-    (("dossier-quality-manifest-adm1-cascade3.json" if _ADM1
-     else "dossier-quality-manifest-cascade3.json") if CASCADE3 else
-    (("dossier-quality-manifest-adm1-cascade2.json" if _ADM1
-      else "dossier-quality-manifest-cascade2.json") if CASCADE2 else
-     ("dossier-quality-manifest-adm1.json" if _ADM1
-      else "dossier-quality-manifest.json"))))
+    _manifest_name("cascade5") if CASCADE5 else
+    _manifest_name("cascade4") if CASCADE4 else
+    _manifest_name("cascade3") if CASCADE3 else
+    _manifest_name("cascade2") if CASCADE2 else
+    ("dossier-quality-manifest-adm1.json" if _ADM1
+     else "dossier-quality-manifest.json"))
 BASE_MANIFEST = HERE / "research" / (
     "dossier-quality-manifest-adm1.json" if _ADM1
     else "dossier-quality-manifest.json")
 FIELDS = ("summary", "tangentialFactors", "localsOnly", "outOfScopeNotes",
           "blindSummary", "blindTangential", "blindLocalsOnly", "blindOutOfScope")
+VISIBLE_FIELDS = ("summary", "tangentialFactors", "localsOnly", "outOfScopeNotes")
 FLAGGED = ("THIN", "STATS_MINUTIAE", "POSTURE_EXCLUDED")
+# CASCADE-5 string-aware JSON extraction candidates for the incomplete/
+# noisy classes (see parse_generation_json below).
+_REQUIRED_FIELDS = FIELDS
 
 
 def load_stable(path):
@@ -242,7 +271,10 @@ def gate_only_leak_repair(out, kind, rec, countries, admin1, add_cost):
                                    0 if token == iso else re.I):
                 if token not in identifiers:
                     identifiers.append(token)
-        r = LR.rewrite_field(field, value, identifiers)
+        def _still_leaking(text, _n=name, _p=parent_name, _i=iso, _s=siblings):
+            return H.find_identity_leaks(text, _n, _p, _i, _s)
+        r = LR.rewrite_field(field, value, identifiers,
+                             identity_check=_still_leaking)
         if r.get("usage", {}).get("cost_usd"):
             add_cost(Decimal(str(r["usage"]["cost_usd"])))
         info[field] = {"status": r.get("status"),
@@ -258,7 +290,11 @@ def gate_only_leak_repair(out, kind, rec, countries, admin1, add_cost):
 def persist_rejected(e, out, stage, problems):
     """Persist a rejected attempt: generated blind fields (when present)
     + failing stage/problems, so gate-only failures can be remediated/
-    audited later (CASCADE-2 discarded this text). Additive keys only --
+    audited later (CASCADE-2 discarded this text). CASCADE-5 (2026-12-20)
+    also persists the generated VISIBLE fields additively (summary,
+    tangentialFactors, localsOnly, outOfScopeNotes): stage-1 prose failures
+    were undiagnosable CASCADE-2..4-era because only the problem strings,
+    not the triggering visible text, survived. Additive keys only --
     written-record/manifest consumers are unaffected."""
     e["status"] = "rejected"
     e["stage"] = stage
@@ -266,7 +302,280 @@ def persist_rejected(e, out, stage, problems):
     persisted = {k: out.get(k) for k in BLIND_FIELDS if out.get(k) is not None}
     if persisted:
         e["rejected_blind_fields"] = persisted
+    visible = {k: out.get(k) for k in VISIBLE_FIELDS if out.get(k) is not None}
+    if visible:
+        e["rejected_visible_fields"] = visible
     return e
+
+
+def _balanced_objects(text):
+    """String-aware (escape-tracking) scan for closed {...} objects.
+    Yields candidate substrings for each top-level closed object, in
+    order. Truncated/mid-string content yields nothing."""
+    depth = start = 0
+    in_str = esc = False
+    out = []
+    for i, ch in enumerate(text or ""):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == '{':
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == '}':
+            if depth:
+                depth -= 1
+                if depth == 0:
+                    out.append(text[start:i + 1])
+    return out
+
+
+def _try_parse_object(cand):
+    """Bounded safe repairs for a CLOSED object candidate, in order:
+    strict json.loads; json.loads(strict=False) (raw control chars in
+    strings); trailing-comma removal then strict=False retry. Returns
+    the parsed dict or None. No repair invents missing keys."""
+    for loader in (lambda s: json.loads(s),
+                   lambda s: json.loads(s, strict=False)):
+        try:
+            obj = loader(cand)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    repaired = re.sub(r",\s*([}\]])", r"\1", cand)
+    if repaired != cand:
+        for loader in (lambda s: json.loads(s),
+                       lambda s: json.loads(s, strict=False)):
+            try:
+                obj = loader(repaired)
+                if isinstance(obj, dict):
+                    return obj
+            except Exception:
+                pass
+    return None
+
+
+def parse_generation_json(content):
+    """Parse a generation reply into a dossier dict, CASCADE-5 hardened.
+
+    Tries strict JSON first (whole content, then greedy {.*}), then the
+    string-aware balanced scan with bounded safe repairs (strict=False,
+    trailing-comma removal) for closed objects. Acceptance is STRICT:
+    the parsed dict must carry all eight required fields as strings;
+    truncated/mid-string/missing-key/tool-echo content returns None
+    (caller records gap_no_json and, under CASCADE-5, may make the one
+    bounded no-JSON generation retry). Full stage1->stage2->gate
+    validation still runs downstream on any returned dict."""
+    if not isinstance(content, str) or not content.strip():
+        return None
+    candidates = []
+    text = content.strip()
+    candidates.append(text)
+    m = re.search(r"\{.*\}", text, re.S)
+    if m and m.group(0) != text:
+        candidates.append(m.group(0))
+    for cand in candidates:
+        try:
+            obj = json.loads(cand)
+        except Exception:
+            obj = None
+        if isinstance(obj, dict) and all(
+                isinstance(obj.get(k), str) for k in _REQUIRED_FIELDS):
+            return obj
+    for cand in _balanced_objects(text):
+        obj = _try_parse_object(cand)
+        if obj is not None and all(
+                isinstance(obj.get(k), str) for k in _REQUIRED_FIELDS):
+            return obj
+    return None
+
+
+def _is_vis_anon_only(problems):
+    """True iff every stage-1 problem is a VIS_ANON (blind vocabulary in
+    visible text) failure — the only shape routed to the deanon repair
+    lane. Mixed problems never route."""
+    if not problems:
+        return False
+    return all("blind vocabulary in visible text" in str(p) for p in problems)
+
+
+def _deanon_provider(system, user):
+    """Injected provider for fix_record_deanon (CASCADE-5 review fix):
+    one bounded PM.call_v4_cascade call, content parsed to a dict, usage
+    (incl. cost_usd) returned so the caller cost-accounts every call.
+    Raises on transport/parse failure (caller records it distinctly)."""
+    res = PM.call_v4_cascade("mimo", system, user)
+    usage = res.get("usage") or {}
+    raw = json.loads(res["raw_response"])
+    content = ((raw.get("choices") or [{}])[0].get("message") or {}
+               ).get("content") or ""
+    # deanon replies carry only the visible keys: accept the strict/
+    # greedy object parse here (full re-validation happens downstream).
+    try:
+        parsed = json.loads(content)
+    except Exception:
+        m = re.search(r"\{.*\}", content, re.S)
+        parsed = json.loads(m.group(0)) if m else None
+    if not isinstance(parsed, dict):
+        raise ValueError("deanon provider: no JSON object in reply")
+    if not all(isinstance(parsed.get(k), str)
+               for k in VISIBLE_FIELDS if k in parsed):
+        raise ValueError("deanon provider: non-string visible values")
+    return parsed, usage
+
+
+def no_json_retry_call(user, e, total):
+    """CASCADE-5 bounded no-JSON retry (review fix): one extra generation
+    attempt with the no-tool-call contract. Returns (out_or_None,
+    content, total). On transport/parse exception the error is persisted
+    on e distinctly (no_json_retry_error/status) -- never silently
+    swallowed into an ordinary gap_no_json."""
+    retry_user = (user + "\n\nReturn only the complete "
+                  "JSON object. Do not call any tool "
+                  "and emit no tool-call markup.")
+    try:
+        res2 = PM.call_v4_cascade("mimo", CR.SYSTEM, retry_user)
+    except Exception as ex:
+        e["no_json_retry_error"] = f"{type(ex).__name__}: {ex}"
+        e["no_json_retry_status"] = "gap_transport_retry_failed"
+        return None, "", total
+    usage2 = res2.get("usage") or {}
+    cost2 = usage2.get("cost_usd")
+    if cost2 is not None:
+        total += Decimal(str(cost2))
+        e["cost_usd"] = str(Decimal(str(e.get("cost_usd", "0")))
+                            + Decimal(str(cost2)))
+        e["retry_usage"] = usage2
+    try:
+        raw2 = json.loads(res2["raw_response"])
+        content2 = ((raw2.get("choices") or [{}])[0].get("message")
+                    or {}).get("content") or ""
+    except Exception as ex:
+        e["no_json_retry_error"] = f"{type(ex).__name__}: {ex}"
+        e["no_json_retry_status"] = "gap_transport_retry_failed"
+        return None, "", total
+    return parse_generation_json(content2), content2, total
+
+
+def vis_anon_repair(out, kind, rec, countries, add_cost):
+    """Deanon repair lane ported from tools/consolidate_record.py: when
+    EVERY stage-1 problem is VIS_ANON, rewrite the visible fields via
+    tools/fix_blind_vocab_llm.fix_record_deanon (model rewrite, digits/
+    length guards there) with the REAL parent name (never the fixer's
+    itself-VIS_ANON default), then let the caller re-run the FULL
+    validator chain. Returns (new_out, info) on a usable rewrite else
+    (None, info). Mixed problems never reach here (routing is the
+    caller's _is_vis_anon_only gate). COST-ACCOUNTED (review fix): the
+    fixer runs through the injected _deanon_provider (PM.call_v4_cascade),
+    and every call's usage cost is passed to add_cost and recorded in
+    info -- the lane remains one bounded call."""
+    import fix_blind_vocab_llm as FV  # noqa: E402 (tools/ on sys.path)
+    iso = str(rec.get("iso3") or "")
+    if kind == "country":
+        parent_name = str(rec.get("name") or "")
+    else:
+        parent_name = str((countries.get(iso) or {}).get("name") or "")
+    info = {"vis_anon_repair": True, "parent_name": parent_name}
+    _usage = {}
+    try:
+        changes, problems = FV.fix_record_deanon(
+            out, iso, parent_name=parent_name or None,
+            provider=_deanon_provider, usage_out=_usage)
+    except Exception as ex:
+        if _usage.get("cost_usd"):
+            add_cost(Decimal(str(_usage["cost_usd"])))
+            info["usage"] = _usage
+        info["status"] = "transport_failure"
+        info["reason"] = f"{type(ex).__name__}: {ex}"
+        return None, info
+    if _usage:
+        info["usage"] = _usage
+        if _usage.get("cost_usd"):
+            add_cost(Decimal(str(_usage["cost_usd"]))) 
+    info["problems"] = problems
+    if problems:
+        info["status"] = "rejected"
+        return None, info
+    if not changes:
+        info["status"] = "no_changes"
+        return None, info
+    new_out = dict(out)
+    new_out.update(changes)
+    info["status"] = "ok"
+    info["changed_fields"] = sorted(changes)
+    return new_out, info
+
+
+def _cascade5_classify(entry):
+    """CASCADE-5 eligibility class of a latest-persisted entry, or None.
+    Only classes CASCADE-5 machinery actually changed are eligible:
+    gap_no_json; stage-1 VIS_ANON-only / NATIONAL_DISPLACED /
+    META_NARRATIVE / HISTORICAL_OVERREACH; blind_gate /
+    blind_gate_repair_failed / blind_gate_post_repair."""
+    status = entry.get("status")
+    if status == "gap_no_json":
+        return "gap_no_json"
+    if status != "rejected":
+        return None
+    stage = entry.get("stage")
+    problems = entry.get("problems") or []
+    if stage in _CASCADE5_BLIND_STAGES or any(
+            "identity leaks" in str(p) or "regex leak-gate" in str(p)
+            for p in problems):
+        return "blind_gate"
+    if _is_vis_anon_only(problems):
+        return "VIS_ANON"
+    for substr, label in _CASCADE5_PROBLEM_CLASSES:
+        if any(substr in str(p) for p in problems):
+            return label
+    return None
+
+
+def cascade5_scope(adm1_c3=(), adm1_c4=(), country_c3=()):
+    """Runtime-derived CASCADE-5 scope (no hard-coded unit names).
+
+    Latest status per rec_id across CASCADE-3 ADM1, CASCADE-4 ADM1 and
+    CASCADE-3 country results (latest attempt wins; a rec_id written in
+    CASCADE-4 is excluded even if rejected in CASCADE-3). Includes only
+    latest-non-written records whose failure class CASCADE-5 machinery
+    changed (see _cascade5_classify). Returns
+    {rec_id: entry-with-_cascade5_class}."""
+    latest = {}
+    for path in adm1_c3:
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                e = json.loads(line)
+                latest[e["rec_id"]] = e
+    for path in country_c3:
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                e = json.loads(line)
+                latest[e["rec_id"]] = e
+    for path in adm1_c4:
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                e = json.loads(line)  # latest attempt wins
+                latest[e["rec_id"]] = e
+    scoped = {}
+    for rid, e in latest.items():
+        if e.get("status") == "written":
+            continue
+        cls = _cascade5_classify(e)
+        if cls is None:
+            continue
+        entry = dict(e)
+        entry["_cascade5_class"] = cls
+        scoped[rid] = entry
+    return scoped
 
 
 def apply_write(kind, rec_id, out):
@@ -335,7 +644,35 @@ def main():
         only = sys.argv[1] if len(sys.argv) > 1 else None
     if only:
         flagged = [r for r in flagged if r["rec_id"] == only]
-    if CASCADE4:
+    if CASCADE5:
+        # Scope: runtime-derived (cascade5_scope) latest-non-written
+        # records in machinery-changed classes only; CASCADE-4 writes
+        # excluded by latest-wins. No hard-coded unit names.
+        remainder = cascade5_scope(
+            adm1_c3=[CASCADE5_ADM1_CASCADE3],
+            adm1_c4=[CASCADE5_ADM1_CASCADE4],
+            country_c3=[CASCADE5_COUNTRY_CASCADE3])
+        _kind = "admin1" if ADM1 else "country"
+        remainder = {rid: e for rid, e in remainder.items()
+                     if str(e.get("kind") or _kind) == _kind}
+        by_id = {r["rec_id"]: r for r in flagged}
+        sweep_by_id = {r["rec_id"]: r for r in sweep["records"]}
+        scoped = []
+        for _rid, _e in sorted(remainder.items()):
+            if _rid in by_id:
+                scoped.append(by_id[_rid])
+            elif _rid in sweep_by_id:
+                scoped.append(sweep_by_id[_rid])
+            else:
+                scoped.append({"kind": _kind, "rec_id": _rid,
+                               "name": _e.get("name"),
+                               "verdict": _e.get("sweep_verdict"),
+                               "parsed": {"confidence":
+                                          _e.get("sweep_confidence")}})
+        flagged = scoped
+        print(f"cascade5 scope: eligible_remainders={len(remainder)} "
+              f"flagged={len(flagged)}", flush=True)
+    elif CASCADE4:
         # Scope: justified CASCADE-4 retry subset of the CASCADE-3
         # remainders, derived at runtime from the CASCADE-3 results
         # (no hard-coded unit lists): status gap_no_json, or rejected
@@ -436,17 +773,22 @@ def main():
             kind, rec_id = entry_sweep["kind"], entry_sweep["rec_id"]
             if rec_id in done:
                 continue
-            if CASCADE4 and total >= CASCADE4_MAX_USD:
+            if CASCADE5 and total >= CASCADE5_MAX_USD:
+                stopped_at_cap = (f"CASCADE5_MAX_USD {CASCADE5_MAX_USD} reached "
+                                  f"at spend {total}")
+                print(stopped_at_cap, flush=True)
+                break
+            if CASCADE4 and not CASCADE5 and total >= CASCADE4_MAX_USD:
                 stopped_at_cap = (f"CASCADE4_MAX_USD {CASCADE4_MAX_USD} reached "
                                   f"at spend {total}")
                 print(stopped_at_cap, flush=True)
                 break
-            if CASCADE3 and not CASCADE4 and total >= CASCADE3_MAX_USD:
+            if CASCADE3 and not CASCADE4 and not CASCADE5 and total >= CASCADE3_MAX_USD:
                 stopped_at_cap = (f"CASCADE3_MAX_USD {CASCADE3_MAX_USD} reached "
                                   f"at spend {total}")
                 print(stopped_at_cap, flush=True)
                 break
-            if CASCADE2 and not CASCADE3 and total >= CASCADE2_MAX_USD:
+            if CASCADE2 and not CASCADE3 and not CASCADE4 and not CASCADE5 and total >= CASCADE2_MAX_USD:
                 stopped_at_cap = (f"CASCADE2_MAX_USD {CASCADE2_MAX_USD} reached "
                                   f"at spend {total}")
                 print(stopped_at_cap, flush=True)
@@ -466,10 +808,10 @@ def main():
                  "sweep_confidence": (entry_sweep.get("parsed") or {}).get("confidence"),
                  "before_chars": before, "before_fields": before_fields}
             try:
-                # CASCADE-3 uses the raised-token cascade call (24,000);
+                # CASCADE-3+ uses the raised-token cascade call (24,000);
                 # CASCADE-2/base lanes keep call_v4 (16,000) unchanged.
                 res = (PM.call_v4_cascade("mimo", CR.SYSTEM, user)
-                       if (CASCADE3 or CASCADE4) else PM.call_v4("mimo", CR.SYSTEM, user))
+                       if (CASCADE3 or CASCADE4 or CASCADE5) else PM.call_v4("mimo", CR.SYSTEM, user))
                 usage = res.get("usage") or {}
                 cost = usage.get("cost_usd")
                 if cost is None:
@@ -478,25 +820,46 @@ def main():
                     total += Decimal(str(cost)); e["cost_usd"] = str(cost); e["usage"] = usage
                     raw = json.loads(res["raw_response"])
                     content = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-                    out = None
-                    try:
-                        m = re.search(r"\{.*\}", content, re.S)
-                        out = json.loads(m.group(0)) if m else None
-                    except json.JSONDecodeError:
-                        # prose braces / trailing commas: last well-formed balanced object
-                        cand = None; depth = start = 0
-                        for i, ch in enumerate(content):
-                            if ch == '{':
-                                if depth == 0: start = i
-                                depth += 1
-                            elif ch == '}':
-                                depth -= 1
-                                if depth == 0 and start is not None: cand = content[start:i+1]
-                        if cand:
-                            try: out = json.loads(cand)
-                            except json.JSONDecodeError: out = None
+                    if CASCADE5:
+                        out = parse_generation_json(content)
+                    else:
+                        out = None
+                        try:
+                            m = re.search(r"\{.*\}", content, re.S)
+                            out = json.loads(m.group(0)) if m else None
+                        except json.JSONDecodeError:
+                            # prose braces / trailing commas: last well-formed balanced object
+                            cand = None; depth = start = 0
+                            for i, ch in enumerate(content):
+                                if ch == '{':
+                                    if depth == 0: start = i
+                                    depth += 1
+                                elif ch == '}':
+                                    depth -= 1
+                                    if depth == 0 and start is not None: cand = content[start:i+1]
+                            if cand:
+                                try: out = json.loads(cand)
+                                except json.JSONDecodeError: out = None
+                    if out is None and CASCADE5 and total < CASCADE5_MAX_USD:
+                        # CASCADE-5 bounded no-JSON retry (max 2 generation
+                        # attempts total, ONLY when no JSON object was
+                        # parsed): tool-echo/truncation class. Cost-
+                        # accounted; no retry loop for other failure
+                        # classes. Truncated content still fails strict
+                        # acceptance if the retry also yields no object.
+                        out_r, content_r, total = no_json_retry_call(
+                            user, e, total)
+                        if out_r is not None:
+                            out = out_r
+                        elif content_r:
+                            content = content_r
                     if out is None:
-                        e.update({"status": "gap_no_json", "content_head": content[:500], "content_tail": content[-500:]})
+                        if e.get("no_json_retry_error"):
+                            e.update({"status": "gap_transport_retry_failed",
+                                      "content_head": content[:500],
+                                      "content_tail": content[-500:]})
+                        else:
+                            e.update({"status": "gap_no_json", "content_head": content[:500], "content_tail": content[-500:]})
                     else:
                         # Stage-tagged chain (semantics identical to the
                         # CASCADE-2 short-circuit order): stage1
@@ -508,8 +871,36 @@ def main():
                             problems = blind_gate(out, kind, rec,
                                                   countries, admin1)
                             stage = "blind_gate"
-                        remediated = None
-                        if problems and stage == "blind_gate" and (CASCADE3 or CASCADE4):
+                        remediated = None  # leak-lane remediation marker only
+                        vis_anon_remediated = None  # distinct marker (review fix)
+                        if problems and stage == "pre_gate" and CASCADE5 and _is_vis_anon_only(problems):
+                            # VIS_ANON-only deanon lane (CASCADE-5): model
+                            # rewrite via fix_record_deanon, then re-run the
+                            # FULL chain. Mixed problems never route here.
+                            def _vacc(_c, _e=e):
+                                nonlocal total
+                                total += _c
+                                _e["vis_anon_repair_cost_usd"] = str(
+                                    Decimal(_e.get("vis_anon_repair_cost_usd", "0"))
+                                    + _c)
+                            fixed_v, info_v = vis_anon_repair(
+                                out, kind, rec, countries, _vacc)
+                            e["vis_anon_repair"] = info_v
+                            if fixed_v is not None:
+                                problems2 = pre_gate_problems(fixed_v, rec)
+                                if not problems2:
+                                    problems2 = blind_gate(
+                                        fixed_v, kind, rec, countries, admin1)
+                                if not problems2:
+                                    vis_anon_remediated = fixed_v
+                                    problems = []
+                                    out = fixed_v
+                                else:
+                                    problems = problems2
+                                    stage = "vis_anon_post_repair"
+                            else:
+                                stage = "vis_anon_repair_failed"
+                        if problems and stage == "blind_gate" and (CASCADE3 or CASCADE4 or CASCADE5):
                             # Gate-only failure: one existing-lane leak
                             # repair pass over the leaking blind fields,
                             # then re-run the FULL chain + gate. True
@@ -555,6 +946,8 @@ def main():
                                       "changes": f"regenerated {sum(1 for k in FIELDS if out.get(k))} fields"})
                             if remediated is not None:
                                 e["leak_repair_remediated"] = True
+                            if vis_anon_remediated is not None:
+                                e["vis_anon_repair_remediated"] = True
             except Exception as ex:
                 e.update({"status": f"gap_transport: {type(ex).__name__}: {ex}"})
             fh.write(json.dumps(e, ensure_ascii=False) + "\n"); fh.flush()
@@ -562,17 +955,22 @@ def main():
                 manifest["records"].append(e); man_done.add(rec_id)
                 MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
             print(f"  {kind}:{rec_id} {e.get('name')} -> {e['status']} cost={e.get('cost_usd')} total={total}", flush=True)
-    if CASCADE4:
+    if CASCADE5:
+        manifest["cascade5_max_usd"] = str(CASCADE5_MAX_USD)
+        manifest["cascade5_total_usd"] = str(total)
+        manifest["cascade5_stopped"] = stopped_at_cap
+        MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    if CASCADE4 and not CASCADE5:
         manifest["cascade4_max_usd"] = str(CASCADE4_MAX_USD)
         manifest["cascade4_total_usd"] = str(total)
         manifest["cascade4_stopped"] = stopped_at_cap
         MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    if CASCADE3 and not CASCADE4:
+    if CASCADE3 and not CASCADE4 and not CASCADE5:
         manifest["cascade3_max_usd"] = str(CASCADE3_MAX_USD)
         manifest["cascade3_total_usd"] = str(total)
         manifest["cascade3_stopped"] = stopped_at_cap
         MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    if CASCADE2 and not CASCADE3 and not CASCADE4:
+    if CASCADE2 and not CASCADE3 and not CASCADE4 and not CASCADE5:
         manifest["cascade2_max_usd"] = str(CASCADE2_MAX_USD)
         manifest["cascade2_total_usd"] = str(total)
         manifest["cascade2_stopped"] = stopped_at_cap

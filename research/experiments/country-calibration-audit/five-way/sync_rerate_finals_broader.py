@@ -15,11 +15,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 # RERATE3=1 selects the CASCADE-3 country aggregate/provenance; RERATE4=1
-# (takes precedence) selects the CASCADE-4 aggregate/provenance.
+# and RERATE5=1 (takes precedence, in that order) select the CASCADE-4/
+# CASCADE-5 aggregate/provenance.
 RERATE3 = os.environ.get("RERATE3") == "1"
 RERATE4 = os.environ.get("RERATE4") == "1"
+RERATE5 = os.environ.get("RERATE5") == "1"
 AGG = HERE / "analysis" / (
-    "dossier_quality_rerate_cascade4.json" if RERATE4
+    "dossier_quality_rerate_cascade5.json" if RERATE5
+    else "dossier_quality_rerate_cascade4.json" if RERATE4
     else "dossier_quality_rerate_cascade3.json" if RERATE3
     else "dossier_quality_rerate_broader.json")
 TODAY = date.today().isoformat()
@@ -36,7 +39,14 @@ def sync(kind, path, finals):
         rec["score"] = pu["rerate_final"]
         rec["iterativeScore"] = pu["rerate_final"]
         rec["ratedAt"] = TODAY
-        if RERATE4:
+        if RERATE5:
+            rec["scoreProvenance"] = (
+                f"Cascade-5 rerate (dossier-quality-rerate-cascade5-20261130): "
+                f"seed {pu.get('seed_previous_final'):.6f} -> "
+                f"final {pu['rerate_final']:.6f}, "
+                f"n_pairs_ok {pu.get('n_pairs_ok')}/{pu.get('n_pairs_completed')}; "
+                f"see CASCADE-5 amendment in all-countries-rerun-report.md")
+        elif RERATE4:
             rec["scoreProvenance"] = (
                 f"Cascade-4 rerate (dossier-quality-rerate-cascade4-20261130): "
                 f"seed {pu.get('seed_previous_final'):.6f} -> "

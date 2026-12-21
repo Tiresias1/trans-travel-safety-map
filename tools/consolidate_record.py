@@ -116,11 +116,18 @@ RULES FOR THIS PASS (consolidation, not compression):
    SURVEY FIGURES: state the population surveyed (trans people vs LGBT broadly),
    the category measured, and the period covered, in the same sentence. A figure
    that is LGBT-wide, broadly categorised ("human-rights abuse"), or whose window
-   closed years ago is NOT current trans prevalence — either date-stamp it
-   explicitly as historical or leave it out. Never present a superseded legal
+   closed years ago is NOT current trans prevalence — either date-stamp it with
+   explicit years (e.g. "in a 2015 survey" / "recorded in 2015") or leave it out.
+   Never write the words "historical"/"historically" in any visible field in
+   proximity to a harm noun (violence, persecution, discrimination, penalties,
+   bans, abuse, harassment): these are hard validator rejections. When a source
+   phrase uses such language (e.g. "historical discrimination"), rephrase it as
+   a dated, sourced statement ("discrimination recorded in <period> by <source>";
+   "a <year> report describes...") preserving the fact without the word. Never
+   present a superseded legal
    snapshot ("as of <year> no penalty for X") as the present rule: if a later
-   claim shows the law changed, present the current law and mark the snapshot as
-   historical at most.
+   claim shows the law changed, present the current law and state the snapshot's
+   years explicitly.
 
 3. REGION SCOPE — a REGION (sub-national) summary contains ONLY what is
    specific to that region: its own laws, its own enforcement and incidents,
@@ -348,6 +355,14 @@ RULES FOR THIS PASS (consolidation, not compression):
      (the visible counterpart may name it);
    - population figures like "11,000 people"/"56,000 residents" -> "a small
      population"; mottos -> drop the clause.
+   IDENTITY SCAN (blind fields, hard gate): blind fields must NEVER contain
+   the focal name, parent name, ISO3 code, distinctive name tokens, demonyms,
+   or sibling names at any position, case-insensitively — including when the
+   token is used as an ordinary common noun. Open blind fields with
+   "This state/province..." (sub-national units) or "This country..."
+   (independent countries), never with a proper name. Scan every blind field
+   before emitting it; if a forbidden token appears anywhere, rewrite that
+   sentence with a non-identifying paraphrase.
    Substitution-only: every substantive claim must survive verbatim in
    meaning; penalties, dates, numbers, provisions must be kept.
    An INDEPENDENT COUNTRY's blind text says "the country" — never
@@ -613,9 +628,18 @@ def valid_summary(s):
 # Mechanical post-validation: no lane output ships unless it passes these.
 # (The 2026-10-05 hand-edits fixed records; these rules fix the SYSTEM that
 # writes them: the same defects can never pass validation again.)
+# CASCADE-5 (2026-12-20): bare "SUPERSEDED" removed from the
+# case-insensitive META regex — factual legal supersession ("appeal status
+# was superseded by the 2026 ruling") is ordinary prose, not edit
+# narrative. The changelog-stamp sense is kept as a separate CASE-SENSITIVE
+# uppercase check (META_STAMP) in validate_output; artefact-noun
+# supersession ("superseded profile/record/...") stays in META_NARRATIVE.
 META_NARRATIVE = re.compile(
     r"earlier profile|previous profile|inherited arithmetic|borrowed custody|"
-    r"SUPERSEDED|per freshness|\(rev [\d-]+\)|at fetch time|the audited record|"
+    r"superseded\s+(?:profile|record|summary|section|paragraph|text)|"
+    r"(?:the|this|that|its|a) (?:record|summary|paragraph|section|profile|text)"
+    r"s?\s+(?:was|were|has been|have been|is|are) superseded(?!\s+by\s)|"
+    r"per freshness|\(rev [\d-]+\)|at fetch time|the audited record|"
     # changelog senses only: the deleted-thing must be a record artefact, not a
     # real-world event (China's censored campus accounts were "deleted for
     # violating account regulations" — a fact, not an edit narrative)
@@ -623,6 +647,7 @@ META_NARRATIVE = re.compile(
     r"sentence|claim|detail)s?\s+(?:was|were|has been|have been)\s+deleted|"
     r"deleted because (?:the|this|it)\s+(?:record|summary|paragraph|claim)|"
     r"deleted for lack of (?:support|evidence|sourcing)|model prior", re.I)
+META_STAMP = re.compile(r"\bSUPERSEDED\b")  # case-sensitive: changelog stamp only
 VIS_ANON = re.compile(
     r"(?<![A-Za-z\x27\x2d])administering state|parent nation|parent state|parent government|"
     r"\bstate/province\b|\bstate/provinces\b", re.I)
@@ -660,6 +685,74 @@ NATIONAL_DISPLACED = re.compile(
     r"(?:does not|doesn't|no longer) (?:apply|govern)"
     r"|(?:overrides?|displaces?|supersedes?)\s+the\s+(?:national|federal)\s+"
     r"(?:framework|layer|regime)", re.I)
+_NATIONAL_DISPLACE_VERB = re.compile(
+    r"\b(?:overrides?|displaces?|supersedes?)\s+the\s+(?:national|federal)\s+"
+    r"(?:framework|layer|regime)\b", re.I)
+_NEGATION_CUE = re.compile(
+    r"\b(?:nothing|no|not|never|none|does\s+not|do\s+not|isn\x27t|doesn\x27t|"
+    r"don\x27t|n't)\b", re.I)
+
+
+_STRONG_BREAK = re.compile(
+    r"[;:\u2014]|\bbut\b|\byet\b|\bhowever\b|\balthough\b|\bwhereas\b", re.I)
+
+
+def _negation_governs(prefix):
+    """True iff a negation cue in `prefix` (sentence text before the matched
+    displace verb) GOVERNs that verb. Governing shapes only:
+    (a) auxiliary negation immediately before the verb ("does not X",
+        "never X", "n't X");
+    (b) a clause-initial quantified subject ("Nothing ... X",
+        "No ordinance ... that X") with no intervening adversative clause
+        break, and no comma-introduced new subject before the verb
+        (commas inside a coordinated verb list -- "narrows, replaces or
+        displaces" -- do not break government).
+    An earlier negated clause followed by an adversative (but/yet/however)
+    or a new comma subject does NOT govern a later assertive verb."""
+    breaks = list(_STRONG_BREAK.finditer(prefix))
+    seg = prefix[breaks[-1].end():] if breaks else prefix
+    cues = list(_NEGATION_CUE.finditer(seg))
+    if not cues:
+        return False
+    cue = cues[-1]
+    after = seg[cue.end():]
+    after_tokens = re.findall(r"[A-Za-z']+", after)
+    if len(after_tokens) <= 2:
+        return True  # (a) aux/adverb negation directly governing the verb
+    # Strip a leading <p> tag for the clause-initial subject test.
+    seg_stripped = re.sub(r"^<p>\s*", "", seg)
+    if re.match(r"(?:nothing|no|none)\b", seg_stripped, re.I):
+        if ',' not in after:
+            return True  # (b) quantified subject, single clause
+        tail = after.rsplit(',', 1)[-1].strip()
+        if not tail or re.search(r"\b(?:or|and)$", tail, re.I):
+            return True  # coordinated verb list continues under the cue
+        return False  # comma introduced a new (assertive) subject clause
+    if re.search(r"\bthat\s*$", seg, re.I) and len(after_tokens) <= 8:
+        return True  # "no ordinance that displaces ..."
+    return False
+
+
+def _national_displaced(text, match):
+    """True iff a NATIONAL_DISPLACED match is an asserted displacement.
+
+    CASCADE-5 (2026-12-20): the bare displace/override/supersede alternative
+    false-fires on negated disclaimers ("nothing ... displaces the national
+    layer", "no ordinance ... displaces the national framework") — sentences
+    that ASSERT national governance. Review fix: suppression is CLAUSE-
+    scoped, not merely sentence-scoped — a negation cue suppresses only if
+    it occurs in the same clause as (and governs) the matched verb, i.e.
+    after the last clause break (comma/semicolon/colon/but/yet/however/...)
+    before the verb within the sentence. An earlier negated clause cannot
+    hide a later assertive clause ("Nothing is sourced locally, but local
+    law displaces the national framework" still rejects). All other
+    NATIONAL_DISPLACED alternatives are unaffected (always asserted)."""
+    if not _NATIONAL_DISPLACE_VERB.fullmatch(match.group(0)):
+        return True
+    start = match.start()
+    sent_start = max(text.rfind('.', 0, start), text.rfind('!', 0, start),
+                     text.rfind('?', 0, start), text.rfind('\n', 0, start)) + 1
+    return not _negation_governs(text[sent_start:start])
 
 
 HISTORICAL_OVERREACH = re.compile(
@@ -676,11 +769,12 @@ HISTORICAL_OVERREACH = re.compile(
 def validate_output(out, problems):
     for k in ("summary", "tangentialFactors", "localsOnly", "outOfScopeNotes"):
         t = str(out.get(k) or "")
-        if META_NARRATIVE.search(t):
+        if META_NARRATIVE.search(t) or META_STAMP.search(t):
             problems.append(f"{k}: edit-narrative/pipeline jargon (rejected)")
         if VIS_ANON.search(t):
             problems.append(f"{k}: blind vocabulary in visible text (rejected)")
-        if NATIONAL_DISPLACED.search(t):
+        if any(_national_displaced(t, m)
+               for m in NATIONAL_DISPLACED.finditer(t)):
             problems.append(f"{k}: claims the national framework does not govern "
                             f"here (rejected: it always applies)")
         if HISTORICAL_OVERREACH.search(t):
