@@ -5889,3 +5889,27 @@ supplied bounded audit artifacts.
   prose was hand-edited and no identity-leak check was weakened. Per
   `README.md` ## Deployment, this flagged uncertainty is recorded here and
   does not block the authorized deployment.
+
+### CI and published-artifact close-out (2026-12-21)
+
+- The post-push validation runs for `4bf534f2` and `1d8a3735` (runs 645/646)
+  failed before executing any job step because the pre-existing workflow used
+  an invalid plain-scalar heredoc at `.github/workflows/validate.yml#L35`.
+  A clean-checkout reproduction of every workflow step at `4bf534f2` passed,
+  so this was a CI syntax defect, not a CASCADE-5 data regression.
+- CI fix commit `f6efbe0c` converted the boundary check to a YAML block
+  scalar, preserved its Python logic, and added regression assertions to the
+  existing freeze/CI test (test count unchanged). PyYAML parsing and the
+  extracted boundary step passed; the standard suite remained 40/40; focused
+  independent review found no blockers. No score or dossier changed.
+- GitHub validation run **647** for `f6efbe0c` completed **Success** in 53s;
+  Pages build/deployment run **600** completed **Success** in 1m17s. The only
+  annotations were upstream Node.js 20 deprecation warnings for Actions.
+- Final published-artifact verification at `2026-12-21T03:59:07Z`: live
+  `index.html` and `js/app.js` carry all three `v=20261130r` references; live
+  `data/countries.json` (233 records) and `data/admin1.json` (3,241 records)
+  are byte-identical to the local deployed files, and every one of the 14
+  intended scores matches its adopted rerate aggregate. Live/local SHA-256:
+  countries `2f6c5df970380c3df32ccfbf2a722b754bf0380b6e9396064e9e439e594c6087`;
+  ADM1 `ee34ca1a78669ce4fbfec99afad8ceba95bfdfbafdcff7548ff9d7ebcc6a5bed`.
+  The authorized CASCADE-5 data lane is therefore deployed and verified.
