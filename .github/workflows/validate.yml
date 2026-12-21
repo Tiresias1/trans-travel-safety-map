@@ -31,18 +31,19 @@ jobs:
             exit 1
           }
       - name: Validate boundary geometry
-        run: python3 - <<'EOF'
-import json
-from pathlib import Path
-ROOT = Path.cwd()
-for name in ("countries", "admin1"):
-    gj = json.loads((ROOT / "boundaries" / f"{name}.geojson").read_text())
-    assert gj["type"] == "FeatureCollection", name
-    assert len(gj["features"]) > 200 if name == "countries" else len(gj["features"]) > 3000
-    for f in gj["features"]:
-        assert isinstance(f.get("properties"), dict), f
-        assert f.get("geometry"), f
-print("boundaries OK")
-EOF
+        run: |
+          python3 - <<'EOF'
+          import json
+          from pathlib import Path
+          ROOT = Path.cwd()
+          for name in ("countries", "admin1"):
+              gj = json.loads((ROOT / "boundaries" / f"{name}.geojson").read_text())
+              assert gj["type"] == "FeatureCollection", name
+              assert len(gj["features"]) > 200 if name == "countries" else len(gj["features"]) > 3000
+              for f in gj["features"]:
+                  assert isinstance(f.get("properties"), dict), f
+                  assert f.get("geometry"), f
+          print("boundaries OK")
+          EOF
       - name: JavaScript syntax check
         run: node --check js/app.js

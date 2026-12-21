@@ -518,6 +518,18 @@ class RetiredCLIs(unittest.TestCase):
         self.assertIn("tools/test_freeze_paths.py", wf)
         self.assertLess(wf.index("tools/test_freeze_paths.py"),
                         wf.index("tools/build_data.py"))
+        # The boundary heredoc must be a YAML block scalar. A plain run
+        # heredoc leaves Python at column zero and makes the workflow invalid.
+        boundary = wf.split("      - name: Validate boundary geometry\n", 1)[1]
+        boundary = boundary.split("      - name:", 1)[0]
+        self.assertTrue(boundary.startswith("        run: |\n"),
+                        "boundary heredoc must use a YAML block scalar")
+        lines = boundary.splitlines()
+        start = lines.index("          python3 - <<'EOF'")
+        end = lines.index("          EOF", start)
+        for line in lines[start:end + 1]:
+            self.assertTrue(line.startswith("          "),
+                            f"unindented heredoc line: {line!r}")
 
     def test_settle_mutations_refuse_nonzero(self):
         for argv in (["--rebalance"], ["--run"],
