@@ -29,6 +29,22 @@ length target in build_user; category (b)). True-leak gate failures
 and stage-1 prose-validator failures are NOT retried. CASCADE4 takes
 precedence over CASCADE3/CASCADE2; own run dir + manifest; the raised
 24,000-token call and the one-attempt leak-repair lane are inherited.
+CASCADE-6 (2026-12-25): downstream regeneration after off-topic
+pruning + intake restoration. Scope = an explicit forced-inclusion
+key list (research/cascade6-forced-inclusion.json, {kind, rec_id,
+name, reasons}); CASCADE6=1 takes precedence over CASCADE5..2; own
+run dir + manifest (dossier-quality-cascade[-adm1]-cascade6-20261225).
+Unlike CASCADE2..5, CASCADE-6 ALSO re-derives blindSourceSummaries
+from the record's CURRENT (post-screen) sources before writing -- the
+cascade never wrote that field (consolidate_record derives it, but
+its --apply merge drops it), so pruned/intake records kept stale
+blind mirrors. Derivation mirrors consolidate_record's claim screen
+(DEAD_SOURCE + source-relevance quarantine) and substitution prompt,
+through the same provider lane (PM.call_v4_cascade, cost-accounted);
+the extended blind gate then covers blindSourceSummaries (a
+composite leaking field for leak_repair_reblind) and check_blind's
+banned-vocab scan. Write is atomic with the 8 text fields + derived
+blindSourceSummaries (displaySummary dropped).
 
 On pass, writes ONLY the eight text fields (+ drops displaySummary) to
 data/countries.json or data/admin1.json under the shared .apply.lock,
@@ -55,6 +71,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 import harness as H  # noqa: E402
 import provider_models as PM  # noqa: E402
 import consolidate_record as CR  # noqa: E402  (prompt + validators only)
+try:  # source-relevance gate (tools/source_relevance.py)
+    import source_relevance as _SR  # noqa: E402
+except Exception:  # never crash the cascade over the screen
+    _SR = None
 
 # ADM1 mode: `python3 dossier_quality_cascade.py adm1` regenerates flagged
 # admin1 records from the ADM1 sweep aggregate into data/admin1.json,
@@ -99,6 +119,16 @@ BLIND_FIELDS = ("blindSummary", "blindTangential", "blindLocalsOnly",
 # (default 10) caps spend the same way.
 CASCADE5 = os.environ.get("CASCADE5") == "1"
 CASCADE5_MAX_USD = Decimal(os.environ.get("CASCADE5_MAX_USD", "10"))
+# CASCADE-6 (2026-12-25): forced-inclusion downstream regeneration.
+# CASCADE6 takes precedence over CASCADE5/CASCADE4/CASCADE3/CASCADE2;
+# scope is read from research/cascade6-forced-inclusion.json at runtime
+# (no hard-coded unit lists in code). Own run dir/manifest; inherits
+# the 24k cascade call, the stage1/1.5/length/blind gate chain and the
+# one-attempt leak-repair lane, and additionally re-derives
+# blindSourceSummaries from current sources (see derive_blind_source_summaries).
+CASCADE6 = os.environ.get("CASCADE6") == "1"
+CASCADE6_MAX_USD = Decimal(os.environ.get("CASCADE6_MAX_USD", "10"))
+CASCADE6_FORCED = HERE / "research" / "cascade6-forced-inclusion.json"
 CASCADE4_RUN_ID = ("dossier-quality-cascade-adm1-cascade4-20261130" if _ADM1
                    else "dossier-quality-cascade-cascade4-20261130")
 CASCADE4_RESULTS = HERE / "runs" / CASCADE4_RUN_ID / "results.jsonl"
@@ -116,9 +146,11 @@ _CASCADE5_PROBLEM_CLASSES = (
 _CASCADE5_BLIND_STAGES = ("blind_gate", "blind_gate_repair_failed",
                           "blind_gate_post_repair")
 def _run_id(suffix):
-    return (f"dossier-quality-cascade-adm1-{suffix}-20261130" if _ADM1
-            else f"dossier-quality-cascade-{suffix}-20261130")
-RUN_ID = (_run_id("cascade5") if CASCADE5 else
+    _date = "20261225" if suffix == "cascade6" else "20261130"
+    return (f"dossier-quality-cascade-adm1-{suffix}-{_date}" if _ADM1
+            else f"dossier-quality-cascade-{suffix}-{_date}")
+RUN_ID = (_run_id("cascade6") if CASCADE6 else
+          _run_id("cascade5") if CASCADE5 else
           _run_id("cascade4") if CASCADE4 else
           _run_id("cascade3") if CASCADE3 else
           _run_id("cascade2") if CASCADE2 else
@@ -134,6 +166,7 @@ def _manifest_name(suffix):
     return (f"dossier-quality-manifest-adm1-{suffix}.json" if _ADM1
             else f"dossier-quality-manifest-{suffix}.json")
 MANIFEST = HERE / "research" / (
+    _manifest_name("cascade6") if CASCADE6 else
     _manifest_name("cascade5") if CASCADE5 else
     _manifest_name("cascade4") if CASCADE4 else
     _manifest_name("cascade3") if CASCADE3 else
@@ -177,8 +210,15 @@ def blind_gate(out, kind, rec, countries, admin1):
     else:
         parent_name = str((countries.get(iso) or {}).get("name") or "")
         siblings = [str(r.get("name")) for r in admin1.values() if r.get("iso3") == iso]
-    for kf in ("blindSummary", "blindTangential", "blindLocalsOnly", "blindOutOfScope"):
-        t = str(out.get(kf) or "")
+    # Field->text map: CASCADE-6 also gates the derived
+    # blindSourceSummaries (joined for the scan; per-item state-leak /
+    # banned-vocab specifics are enforced by check_blind downstream).
+    _texts = {kf: str(out.get(kf) or "")
+              for kf in ("blindSummary", "blindTangential", "blindLocalsOnly", "blindOutOfScope")}
+    _bss = out.get("blindSourceSummaries")
+    if isinstance(_bss, list):
+        _texts["blindSourceSummaries"] = "\n".join(str(x) for x in _bss)
+    for kf, t in _texts.items():
         if not t:
             continue
         leaks = H.find_identity_leaks(t, name, parent_name, iso, siblings)
@@ -214,6 +254,16 @@ def pre_gate_problems(out, rec):
                  else p) for p in problems]
     if problems:
         return problems
+    # Source-relevance gate (stage 1.5): a record still carrying a
+    # zero-vocabulary-hit source with no authoritative on_topic=true
+    # verdict (data/link_review/; keep=true OR context_only on_topic=true)
+    # must not regenerate around it. Records whose sources are on-topic
+    # (or have vocabulary hits) pass.
+    if _SR is not None:
+        rel = [f"stage1_source_relevance:{p}"
+               for p in _SR.source_relevance_problems(rec)]
+        if rel:
+            return rel
     old_len = len(str(rec.get("summary") or ""))
     new_len = len(str(out.get("summary") or ""))
     if old_len >= 500 and new_len < 0.5 * old_len:
@@ -222,12 +272,61 @@ def pre_gate_problems(out, rec):
     return []
 
 
+def _load_check_blind():
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("cb_gate", ROOT / "tools" / "check_blind.py")
+    _mod = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_mod)
+    return _mod
+
+
+def _banned_hits_in_text(text):
+    """Surface forms check_blind BANNED-vocab would flag in one blind
+    text (BANNED regex + bare-'state' leak), [] when clean. Mirrors
+    tools/check_blind.check's per-field scan without its printing."""
+    if not isinstance(text, str) or not text:
+        return []
+    cb = _load_check_blind()
+    hits = {m.group(0) for m in cb.BANNED.finditer(text)}
+    if cb._state_leak(text):
+        hits.add("state")
+    return sorted(hits, key=str.lower)
+
+
+def check_blind_problems(out, kind, rec_id):
+    """check_blind BANNED-vocab failures over the blind surface
+    (blind fields + blindSourceSummaries), as problem strings.
+    Empty list = clean. This gate is NEVER weakened: a record with
+    any entry here must not be written."""
+    import contextlib, io as _io
+    cb = _load_check_blind()
+    rec_d = {k: out.get(k) for k in (
+        "summary", "tangentialFactors", "localsOnly", "outOfScopeNotes",
+        "blindSummary", "blindTangential", "blindLocalsOnly",
+        "blindOutOfScope", "blindSourceSummaries")}
+    buf = _io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = cb.check(rec_d, f"{kind}:{rec_id}")
+    if ok:
+        return []
+    banned = [ln.strip() for ln in buf.getvalue().splitlines()
+              if "BANNED" in ln]
+    return [f"{ln} (check_blind)" for ln in banned] or [
+        f"check_blind: banned-vocab hit"]
+
+
 def _leaking_fields(out, kind, rec, countries, admin1):
-    """Blind fields carrying identity leaks / regex failsafe hits.
-    Returns {field: [leaked surface forms]} (blind_gate's entries,
-    minus its "<field>: " prefix)."""
+    """Blind fields carrying identity leaks / regex failsafe hits OR
+    check_blind banned-vocab hits. Returns {field: [problem strings]}.
+    (CASCADE-6 root-cause fix: check_blind failures previously routed
+    to leak repair keyed only on blind_gate identity leaks, yielding
+    leaking_fields=[] no-ops and writes that still failed check_blind.)"""
     leaking = {}
     for p in blind_gate(out, kind, rec, countries, admin1):
+        # leaks_repair_reblind rewrites ONE field; blindSourceSummaries
+        # is a list field it handles natively (strict list-shape check).
+        field = p.split(":", 1)[0]
+        leaking.setdefault(field, []).append(p)
+    for p in check_blind_problems(out, kind, rec.get("rec_id") or rec.get("name") or "?"):
         field = p.split(":", 1)[0]
         leaking.setdefault(field, []).append(p)
     return leaking
@@ -255,7 +354,11 @@ def gate_only_leak_repair(out, kind, rec, countries, admin1, add_cost):
     new_out = dict(out)
     for field in sorted(leaking):
         value = out.get(field)
-        if not isinstance(value, str) or not value.strip():
+        if field == "blindSourceSummaries":
+            if not isinstance(value, list) or not value:
+                info[field] = "missing/empty blind field; cannot repair"
+                return None, info
+        elif not isinstance(value, str) or not value.strip():
             info[field] = "missing/empty blind field; cannot repair"
             return None, info
         name = str(rec.get("name") or "")
@@ -266,15 +369,35 @@ def gate_only_leak_repair(out, kind, rec, countries, admin1, add_cost):
             parent_name = str((countries.get(iso) or {}).get("name") or "")
             siblings = [str(r.get("name"))
                         for r in admin1.values() if r.get("iso3") == iso]
-        identifiers = H.find_identity_leaks(value, name, parent_name, iso,
-                                            siblings)
+        _texts = value if isinstance(value, list) else [value]
+        identifiers = []
+        for _t in _texts:
+            for _h in H.find_identity_leaks(str(_t), name, parent_name, iso,
+                                            siblings):
+                if _h not in identifiers:
+                    identifiers.append(_h)
+            for _h in _banned_hits_in_text(str(_t)):
+                if _h not in identifiers:
+                    identifiers.append(_h)
         for token in (name, parent_name, iso):
-            if token and re.search(rf"\b{re.escape(token)}\b", value,
+            _joined = "\n".join(str(_t) for _t in _texts)
+            if token and re.search(rf"\b{re.escape(token)}\b", _joined,
                                    0 if token == iso else re.I):
                 if token not in identifiers:
                     identifiers.append(token)
         def _still_leaking(text, _n=name, _p=parent_name, _i=iso, _s=siblings):
-            return H.find_identity_leaks(text, _n, _p, _i, _s)
+            hits = list(H.find_identity_leaks(text, _n, _p, _i, _s))
+            for _h in _banned_hits_in_text(text):
+                if _h not in hits:
+                    hits.append(_h)
+            # focal/parent names as bare regex hits (find_identity_leaks
+            # terms may miss inflections the blind_gate regex catches)
+            for _tok in (_n, _p):
+                if _tok and re.search(rf"\b{re.escape(_tok)}\b", text, re.I):
+                    _m = re.search(rf"\b{re.escape(_tok)}\b", text, re.I)
+                    if _m.group(0) not in hits:
+                        hits.append(_m.group(0))
+            return hits
         r = LR.rewrite_field(field, value, identifiers,
                              identity_check=_still_leaking)
         if r.get("usage", {}).get("cost_usd"):
@@ -289,6 +412,105 @@ def gate_only_leak_repair(out, kind, rec, countries, admin1, add_cost):
     return new_out, info
 
 
+def _blind_source_claims(rec):
+    """Source-claim inventory for blindSourceSummaries derivation: the
+    record's CURRENT sources, screened exactly like
+    consolidate_record's derivation loop (DEAD_SOURCE drop +
+    source-relevance quarantine for zero-hit sources with no
+    on_topic=true verdict). Returns claim strings '[i] summary[:400]'
+    in source order (i = index in the FULL sources list, matching
+    consolidate_record's enumeration), capped at 400 chars per claim."""
+    claims = []
+    sources = rec.get("sources") or []
+    keep_urls = set()
+    if _SR is not None:
+        try:
+            keep_urls = _SR.keep_verdict_urls(_SR.load_link_review_verdicts())
+        except Exception:
+            keep_urls = set()
+    for i, s in enumerate(sources):
+        if not isinstance(s, dict) or not (s.get("summary") or s.get("title")):
+            continue
+        if CR.DEAD_SOURCE.search(str(s.get("summary") or s.get("title"))):
+            continue
+        if _SR is not None and _SR.zero_hit_no_keep(s, keep_urls):
+            continue
+        claims.append(f"[{i}] {str(s.get('summary') or s.get('title'))[:400]}")
+    return claims
+
+
+_BLIND_SOURCE_SYSTEM = "You derive anonymised blind mirrors of source-claim summaries."
+_BLIND_SOURCE_SUBSTITUTION = """Apply this fixed vocabulary to each claim summary below.
+SUBSTITUTION TABLE for blind text:
+- "territory"/"territories"/"dependency"/"island(s)"/"atoll"/"archipelago" -> "state/province(s)"
+  (an INDEPENDENT COUNTRY self-refers as "the country");
+- bare "states" meaning sub-divisions of the parent nation -> "state/provinces";
+- "federal"/"federally" -> "national"/"nationally";
+- "overseas"/"crown" (adjective)/"colonial" -> "historic-era" or anonymised;
+- "kingdom"/"republic"/"commonwealth"/"empire" -> "the state" phrasing or "the country";
+- oceans/seas/continents/regions ("Pacific","Atlantic","Caribbean","Europe","European",
+  "Asia","African","Mediterranean","Balkans","Scandinavia","Latin America","the West",
+  "northern/southern/eastern/western <region>") -> "the region"/"a neighbouring
+  jurisdiction"/"the subregion";
+- agency proper nouns: "Department of Justice"/"DOJ"/"attorney general" -> "the national
+  justice department"; "SWS25" -> "an internal marking"; "Executive Order <n>" -> "an
+  executive order"; FBI/TSA/CBP/ICE/BOP -> "a national law-enforcement agency" etc.;
+- named comparison countries -> "a neighbouring jurisdiction";
+- population figures ("11,000 people") -> "a small population"; mottos -> drop the clause.
+Keep every fact, date, number, penalty. Same order, same count."""
+
+
+def derive_blind_source_summaries(rec, add_cost):
+    """Re-derive blindSourceSummaries from the record's CURRENT sources
+    (CASCADE-6). Mirrors consolidate_record's derivation: batched (8
+    claims/call) through the cascade provider lane (PM.call_v4_cascade,
+    24k), strict same-count acceptance, every call cost-accounted via
+    add_cost(Decimal). Returns (list_or_None, info); None means the
+    record must NOT be written (stale mirrors are never shipped)."""
+    claims = _blind_source_claims(rec)
+    info = {"claims": len(claims)}
+    if not claims:
+        info["status"] = "no_screened_claims"
+        return None, info
+    merged = []
+    for i in range(0, len(claims), 8):
+        batch = claims[i:i + 8]
+        user = (f"{_BLIND_SOURCE_SUBSTITUTION}\n\nCLAIMS:\n"
+                + "\n".join(batch)
+                + '\n\nReturn ONLY JSON: {"claims": ["blind text for claim 0", ...]}'
+                + " — same length as the input list.")
+        try:
+            res = PM.call_v4_cascade("mimo", _BLIND_SOURCE_SYSTEM, user)
+        except Exception as ex:
+            info["status"] = f"transport_failure:{type(ex).__name__}"
+            info["reason"] = str(ex)[:300]
+            return None, info
+        usage = res.get("usage") or {}
+        if usage.get("cost_usd") is None:
+            info["status"] = "unknown_charge"
+            return None, info
+        add_cost(Decimal(str(usage["cost_usd"])))
+        try:
+            raw = json.loads(res["raw_response"])
+            content = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            m = re.search(r"\{.*\}", content, re.S)
+            parsed = json.loads(m.group(0)) if m else None
+        except Exception:
+            parsed = None
+        nl = parsed.get("claims") if isinstance(parsed, dict) else None
+        if not (isinstance(nl, list) and len(nl) == len(batch)
+                and all(isinstance(x, str) and x.strip() for x in nl)):
+            info["status"] = "count_mismatch"
+            info["batch"] = i // 8
+            return None, info
+        merged += [str(x) for x in nl]
+    if len(merged) != len(claims):
+        info["status"] = "count_mismatch"
+        return None, info
+    info["status"] = "ok"
+    return merged, info
+
+
 def persist_rejected(e, out, stage, problems):
     """Persist a rejected attempt: generated blind fields (when present)
     + failing stage/problems, so gate-only failures can be remediated/
@@ -297,11 +519,14 @@ def persist_rejected(e, out, stage, problems):
     tangentialFactors, localsOnly, outOfScopeNotes): stage-1 prose failures
     were undiagnosable CASCADE-2..4-era because only the problem strings,
     not the triggering visible text, survived. Additive keys only --
-    written-record/manifest consumers are unaffected."""
+    written-record/manifest consumers are unaffected. CASCADE-6 also
+    persists blindSourceSummaries when present."""
     e["status"] = "rejected"
     e["stage"] = stage
     e["problems"] = problems
     persisted = {k: out.get(k) for k in BLIND_FIELDS if out.get(k) is not None}
+    if out.get("blindSourceSummaries") is not None:
+        persisted["blindSourceSummaries"] = out.get("blindSourceSummaries")
     if persisted:
         e["rejected_blind_fields"] = persisted
     visible = {k: out.get(k) for k in VISIBLE_FIELDS if out.get(k) is not None}
@@ -609,6 +834,10 @@ def apply_write(kind, rec_id, out):
             for k in FIELDS:
                 if out.get(k) is not None:
                     tgt[k] = out[k]
+            # CASCADE-6: atomically write the re-derived blind mirror
+            # with its dossier (never the stale pre-regen list).
+            if out.get("blindSourceSummaries") is not None:
+                tgt["blindSourceSummaries"] = out["blindSourceSummaries"]
             tgt.pop("displaySummary", None)
             tmp = pth.with_suffix(".tmp")
             tmp.write_text(json.dumps(D, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -660,7 +889,23 @@ def main():
         only = sys.argv[1] if len(sys.argv) > 1 else None
     if only:
         flagged = [r for r in flagged if r["rec_id"] == only]
-    if CASCADE5:
+    if CASCADE6:
+        # Scope: explicit forced-inclusion key list (CASCADE-6
+        # downstream regeneration). Records are synthesized from the
+        # list itself (kind/name/verdict/reasons), filtered to this
+        # mode's kind; sweep verdicts are advisory only here (most of
+        # the set is sweep-OK -- stale prose/blind, not thin).
+        _forced_doc = json.loads(CASCADE6_FORCED.read_text(encoding="utf-8"))
+        _forced = _forced_doc.get("entries") if isinstance(_forced_doc, dict) else _forced_doc
+        _kind = "admin1" if ADM1 else "country"
+        flagged = [{"kind": str(e.get("kind") or _kind),
+                    "rec_id": e["rec_id"], "name": e.get("name"),
+                    "verdict": e.get("sweep_verdict") or "FORCED_CASCADE6",
+                    "parsed": {"forced_inclusion_reasons": e.get("reasons") or []}}
+                   for e in _forced if str(e.get("kind") or _kind) == _kind]
+        flagged.sort(key=lambda r: str(r.get("rec_id")))
+        print(f"cascade6 scope: forced={len(_forced)} flagged={len(flagged)}", flush=True)
+    elif CASCADE5:
         # Scope: runtime-derived (cascade5_scope) latest-non-written
         # records in machinery-changed classes only; CASCADE-4 writes
         # excluded by latest-wins. No hard-coded unit names.
@@ -789,6 +1034,11 @@ def main():
             kind, rec_id = entry_sweep["kind"], entry_sweep["rec_id"]
             if rec_id in done:
                 continue
+            if CASCADE6 and total >= CASCADE6_MAX_USD:
+                stopped_at_cap = (f"CASCADE6_MAX_USD {CASCADE6_MAX_USD} reached "
+                                  f"at spend {total}")
+                print(stopped_at_cap, flush=True)
+                break
             if CASCADE5 and total >= CASCADE5_MAX_USD:
                 stopped_at_cap = (f"CASCADE5_MAX_USD {CASCADE5_MAX_USD} reached "
                                   f"at spend {total}")
@@ -827,7 +1077,7 @@ def main():
                 # CASCADE-3+ uses the raised-token cascade call (24,000);
                 # CASCADE-2/base lanes keep call_v4 (16,000) unchanged.
                 res = (PM.call_v4_cascade("mimo", CR.SYSTEM, user)
-                       if (CASCADE3 or CASCADE4 or CASCADE5) else PM.call_v4("mimo", CR.SYSTEM, user))
+                       if (CASCADE6 or CASCADE3 or CASCADE4 or CASCADE5) else PM.call_v4("mimo", CR.SYSTEM, user))
                 usage = res.get("usage") or {}
                 cost = usage.get("cost_usd")
                 if cost is None:
@@ -836,7 +1086,7 @@ def main():
                     total += Decimal(str(cost)); e["cost_usd"] = str(cost); e["usage"] = usage
                     raw = json.loads(res["raw_response"])
                     content = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-                    if CASCADE5:
+                    if CASCADE6 or CASCADE5:
                         out = parse_generation_json(content)
                     else:
                         out = None
@@ -856,7 +1106,7 @@ def main():
                             if cand:
                                 try: out = json.loads(cand)
                                 except json.JSONDecodeError: out = None
-                    if out is None and CASCADE5 and total < CASCADE5_MAX_USD:
+                    if out is None and (CASCADE6 or CASCADE5) and total < CASCADE6_MAX_USD:
                         # CASCADE-5 bounded no-JSON retry (max 2 generation
                         # attempts total, ONLY when no JSON object was
                         # parsed): tool-echo/truncation class. Cost-
@@ -883,10 +1133,38 @@ def main():
                         # collapse, stage3 blind_gate.
                         problems = pre_gate_problems(out, rec)
                         stage = "pre_gate"
+                        bss_derived = None
+                        if CASCADE6 and not problems:
+                            # CASCADE-6: re-derive blindSourceSummaries
+                            # from the CURRENT post-screen sources and
+                            # gate it together with the dossier. Derive
+                            # failure = reject (never write stale mirrors).
+                            def _dacc(_c, _e=e):
+                                nonlocal total
+                                total += _c
+                                _e["blind_source_derive_cost_usd"] = str(
+                                    Decimal(_e.get("blind_source_derive_cost_usd", "0")) + _c)
+                            bss_derived, bss_info = derive_blind_source_summaries(rec, _dacc)
+                            e["blind_source_derive"] = bss_info
+                            if bss_derived is None:
+                                problems = [f"stage_blind_source_derive:{bss_info.get('status')}"]
+                                stage = "blind_source_derive"
+                            else:
+                                out = dict(out)
+                                out["blindSourceSummaries"] = bss_derived
                         if not problems:
                             problems = blind_gate(out, kind, rec,
                                                   countries, admin1)
                             stage = "blind_gate"
+                        if CASCADE6 and not problems:
+                            # check_blind banned-vocab scan over the full
+                            # blind surface (incl. blindSourceSummaries):
+                            # a hit routes to the SAME one-attempt leak
+                            # repair lane below (stage blind_gate), whose
+                            # re-gate re-runs this scan (check_blind_problems).
+                            problems = check_blind_problems(out, kind, rec_id)
+                            if problems:
+                                stage = "blind_gate"
                         remediated = None  # leak-lane remediation marker only
                         vis_anon_remediated = None  # distinct marker (review fix)
                         if problems and stage == "pre_gate" and CASCADE5 and _is_vis_anon_only(problems):
@@ -908,6 +1186,9 @@ def main():
                                     problems2 = blind_gate(
                                         fixed_v, kind, rec, countries, admin1)
                                 if not problems2:
+                                    problems2 = check_blind_problems(
+                                        fixed_v, kind, rec_id)
+                                if not problems2:
                                     vis_anon_remediated = fixed_v
                                     problems = []
                                     out = fixed_v
@@ -916,7 +1197,7 @@ def main():
                                     stage = "vis_anon_post_repair"
                             else:
                                 stage = "vis_anon_repair_failed"
-                        if problems and stage == "blind_gate" and (CASCADE3 or CASCADE4 or CASCADE5):
+                        if problems and stage == "blind_gate" and (CASCADE6 or CASCADE3 or CASCADE4 or CASCADE5):
                             # Gate-only failure: one existing-lane leak
                             # repair pass over the leaking blind fields,
                             # then re-run the FULL chain + gate. True
@@ -936,6 +1217,9 @@ def main():
                                     problems2 = blind_gate(
                                         fixed, kind, rec, countries, admin1)
                                 if not problems2:
+                                    problems2 = check_blind_problems(
+                                        fixed, kind, rec_id)
+                                if not problems2:
                                     remediated = fixed
                                     problems = []
                                     out = fixed
@@ -953,13 +1237,17 @@ def main():
                         else:
                             apply_write(kind, rec_id, out)
                             # refresh local snapshot for subsequent blind gates
+                            _snap_fields = FIELDS + (("blindSourceSummaries",) if CASCADE6 else ())
                             if kind == "country":
-                                countries[rec_id].update({k: out.get(k) for k in FIELDS if out.get(k) is not None})
+                                countries[rec_id].update({k: out.get(k) for k in _snap_fields if out.get(k) is not None})
                             else:
-                                admin1[rec_id].update({k: out.get(k) for k in FIELDS if out.get(k) is not None})
+                                admin1[rec_id].update({k: out.get(k) for k in _snap_fields if out.get(k) is not None})
                             e.update({"status": "written",
                                       "after_chars": {k: len(str(out.get(k) or "")) for k in FIELDS},
                                       "changes": f"regenerated {sum(1 for k in FIELDS if out.get(k))} fields"})
+                            if CASCADE6:
+                                e["blind_source_summaries_n"] = len(out.get("blindSourceSummaries") or [])
+                                e["blind_source_summaries_claims"] = len(_blind_source_claims(rec))
                             if remediated is not None:
                                 e["leak_repair_remediated"] = True
                             if vis_anon_remediated is not None:
@@ -971,22 +1259,27 @@ def main():
                 manifest["records"].append(e); man_done.add(rec_id)
                 MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
             print(f"  {kind}:{rec_id} {e.get('name')} -> {e['status']} cost={e.get('cost_usd')} total={total}", flush=True)
-    if CASCADE5:
+    if CASCADE6:
+        manifest["cascade6_max_usd"] = str(CASCADE6_MAX_USD)
+        manifest["cascade6_total_usd"] = str(total)
+        manifest["cascade6_stopped"] = stopped_at_cap
+        MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    if CASCADE5 and not CASCADE6:
         manifest["cascade5_max_usd"] = str(CASCADE5_MAX_USD)
         manifest["cascade5_total_usd"] = str(total)
         manifest["cascade5_stopped"] = stopped_at_cap
         MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    if CASCADE4 and not CASCADE5:
+    if CASCADE4 and not CASCADE5 and not CASCADE6:
         manifest["cascade4_max_usd"] = str(CASCADE4_MAX_USD)
         manifest["cascade4_total_usd"] = str(total)
         manifest["cascade4_stopped"] = stopped_at_cap
         MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    if CASCADE3 and not CASCADE4 and not CASCADE5:
+    if CASCADE3 and not CASCADE4 and not CASCADE5 and not CASCADE6:
         manifest["cascade3_max_usd"] = str(CASCADE3_MAX_USD)
         manifest["cascade3_total_usd"] = str(total)
         manifest["cascade3_stopped"] = stopped_at_cap
         MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    if CASCADE2 and not CASCADE3 and not CASCADE4 and not CASCADE5:
+    if CASCADE2 and not CASCADE3 and not CASCADE4 and not CASCADE5 and not CASCADE6:
         manifest["cascade2_max_usd"] = str(CASCADE2_MAX_USD)
         manifest["cascade2_total_usd"] = str(total)
         manifest["cascade2_stopped"] = stopped_at_cap

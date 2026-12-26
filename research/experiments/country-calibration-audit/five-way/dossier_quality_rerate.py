@@ -73,10 +73,33 @@ RERATE4 = os.environ.get("RERATE4") == "1"
 # session cap, no partner recomputation, zero-transport-failure
 # aggregate discipline (unchanged).
 RERATE5 = os.environ.get("RERATE5") == "1"
+# RERATE6 (CASCADE-6, 2026-12-26): rate the CASCADE-6 focal set from
+# /tmp/wcape-forensics/focal-cascade6.json (rendered blind payload changed
+# vs git HEAD baseline; scope from that file, no hard-coded unit lists),
+# into fresh 20261226 run dirs / aggregates. Seeds/partners/priority from
+# the frozen pre-sync snapshot in the run dir (countries AND admin1),
+# never recomputed from live synced data. Transport failures are retried
+# bounded (in-run) until zero; rejected (model) calls are not retried.
+# RERATE6 takes precedence over RERATE5..2 when set.
+RERATE6 = os.environ.get("RERATE6") == "1"
+_FOCAL6 = Path("/tmp/wcape-forensics/focal-cascade6.json")
+def _rerate6_focals():
+    doc = json.loads(_FOCAL6.read_text(encoding="utf-8"))
+    out = []
+    for f in doc["focals"]:
+        if _ADM1 and f["kind"] != "admin1": continue
+        if not _ADM1 and f["kind"] != "country": continue
+        out.append({"kind": f["kind"], "rec_id": f["rec_id"], "name": f.get("name"),
+                    "status": "written", "sweep_confidence": "", "focal6_category": f.get("category")})
+    return out
 def _rerate_id(suffix):
     return (f"dossier-quality-rerate-adm1-{suffix}-20261130" if _ADM1
             else f"dossier-quality-rerate-{suffix}-20261130")
-RUN_ID = (_rerate_id("cascade5") if RERATE5 else
+def _rerate6_id():
+    return ("dossier-quality-rerate-adm1-cascade6-20261226" if _ADM1
+            else "dossier-quality-rerate-cascade6-20261226")
+RUN_ID = (_rerate6_id() if RERATE6 else
+          _rerate_id("cascade5") if RERATE5 else
           _rerate_id("cascade4") if RERATE4 else
           _rerate_id("cascade3") if RERATE3 else
           _rerate_id("cascade2") if RERATE2 else
@@ -87,6 +110,7 @@ def _rerate_agg(suffix):
     return (f"dossier_quality_rerate_adm1_{suffix}.json" if _ADM1
             else f"dossier_quality_rerate_{suffix}.json")
 AGGREGATE = HERE / "analysis" / (
+    _rerate_agg("cascade6") if RERATE6 else
     _rerate_agg("cascade5") if RERATE5 else
     _rerate_agg("cascade4") if RERATE4 else
     _rerate_agg("cascade3") if RERATE3 else
@@ -102,6 +126,7 @@ def _rerate_manifest(suffix):
     return (f"dossier-quality-manifest-adm1-{suffix}.json" if _ADM1
             else f"dossier-quality-manifest-{suffix}.json")
 MANIFEST = HERE / "research" / (
+    _rerate_manifest("cascade6") if RERATE6 else
     _rerate_manifest("cascade5") if RERATE5 else
     _rerate_manifest("cascade4") if RERATE4 else
     _rerate_manifest("cascade3") if RERATE3 else
@@ -166,9 +191,25 @@ def main():
     # Live data now holds synced rerate finals, which would recompute
     # different nearest siblings on resume and re-rate synced units
     # with non-frozen partners (2026-12-07 follow-up incident).
+    if RERATE6:
+        # Focal scope replaces manifest-written scope; the cascade6
+        # manifest file is only the merge target for rerate fields/
+        # rerate_uncovered (must exist; created by the freeze step from
+        # the cascade6 manifests plus focal-only entries if absent).
+        manifest.setdefault("records", [])
+        _by_id = {m["rec_id"]: m for m in manifest["records"]}
+        for _fm in _rerate6_focals():
+            if _fm["rec_id"] in _by_id:
+                _by_id[_fm["rec_id"]]["focal6_category"] = _fm.get("focal6_category")
+            else:
+                _m = dict(_fm); manifest["records"].append(_m); _by_id[_fm["rec_id"]] = _m
     _frozen = None
-    if ADM1:
-        _fp = RUN_DIR / "frozen-presync.json"
+    _fp = RUN_DIR / "frozen-presync.json"
+    if RERATE6:
+        if not _fp.exists():
+            raise SystemExit(f"RERATE6 requires frozen presync snapshot at {_fp}")
+        _frozen = json.loads(_fp.read_text(encoding="utf-8"))
+    elif ADM1:
         if not _fp.exists() and (RERATE2 or RERATE3 or RERATE4 or RERATE5):
             _fp = (HERE / "runs" / "dossier-quality-rerate-adm1-20261130"
                    / "frozen-presync.json")
@@ -177,6 +218,10 @@ def main():
     def _frozen_seed(rid):
         ent = (_frozen or {}).get("admin1", {}).get(rid)
         return ent.get("prev_final") if ent else None
+    def _frozen_country_seed(iso):
+        if not _frozen: return None
+        ent = (_frozen.get("countries") or {}).get(iso)
+        return ent.get("prev_final") if isinstance(ent, dict) else ent
     changed = [m for m in manifest.get("records", []) if m.get("status") == "written"]
     # Tiered rerating (supervisor decision): HIGH-confidence flags first,
     # then MEDIUM (budget guard may stop coverage; uncovered are reported).
@@ -191,7 +236,7 @@ def main():
             rec = _admin1_for_priority.get(m["rec_id"]) or {}
             seed = _frozen_seed(m["rec_id"]) if _frozen else prev_final(rec)
             if _frozen:
-                pfinal = _frozen.get("countries", {}).get(str(rec.get("iso3")))
+                pfinal = _frozen_country_seed(str(rec.get("iso3")))
             else:
                 parent = _countries_for_priority.get(rec.get("iso3")) or {}
                 pfinal = prev_final(parent)
@@ -256,13 +301,19 @@ def main():
             if rec is None:
                 continue
             focal = rec_id
-            seed = prev_final(rec)
+            seed = _frozen_country_seed(rec_id) if _frozen else prev_final(rec)
             if seed is None:
                 continue
             dossiers[focal] = H.render_country_dossier(rec_id, countries, include_regimes=True)
             name_of[focal] = str(rec.get("name"))
-            others = sorted(((prev_final(r), code) for code, r in countries.items() if code != rec_id and prev_final(r) is not None),
-                            key=lambda t: (abs(t[0] - seed), t[1]))
+            if _frozen:
+                # Frozen country partners: 3 nearest by pre-sync final.
+                others = sorted(((_frozen_country_seed(code), code) for code in countries
+                                 if code != rec_id and _frozen_country_seed(code) is not None),
+                                key=lambda t: (abs(t[0] - seed), t[1]))
+            else:
+                others = sorted(((prev_final(r), code) for code, r in countries.items() if code != rec_id and prev_final(r) is not None),
+                                key=lambda t: (abs(t[0] - seed), t[1]))
             partners = [code for _, code in others[:3]]
             for p in partners:
                 dossiers[p] = H.render_country_dossier(p, countries, include_regimes=True)
@@ -426,6 +477,24 @@ def main():
                 model_usage[r][model_key] += 1
         user_text = GA.combined_user(dossiers, a_region, b_region)
         result = GA._do_one(RUN_DIR, iteration, model_key, a_region, b_region, system, user_text)
+        if RERATE6:
+            # Bounded transport retry (RERATE6 discipline: zero transport
+            # failures in the adopted aggregate). Retry the same pairing
+            # with a fresh balanced model pick, up to 5 attempts total;
+            # transport failures never applied an update, so retrying
+            # cannot corrupt finals. Rejected/stopped are NOT retried.
+            _tries = 1
+            while result.get("status") == "transport_failure" and _tries < 5:
+                _tries += 1
+                _mk = GA.pick_model_balanced(model_rng, focal, model_usage, models)
+                for r in (a_region, b_region):
+                    if r in units: model_usage[r][_mk] += 1
+                print(f"  transport_retry iteration={iteration} attempt={_tries} model={_mk}", flush=True)
+                _r = GA._do_one(RUN_DIR, iteration, _mk, a_region, b_region, system, user_text)
+                if "cost_usd" in _r: total += Decimal(_r["cost_usd"])
+                if _r.get("status") != "transport_failure":
+                    result = _r; model_key = _mk; break
+                result = _r
         entry = {"iteration": iteration, "repeat": rep, "focal": focal, "partner": partner,
                  "model": model_key, "A_region": a_region, "B_region": b_region,
                  "status": result["status"]}
@@ -458,6 +527,18 @@ def main():
                            "fully_rerated": len(its) >= REPEATS * len(u["partners"]),
                            "cost_usd": str(cost)}
     uncovered = [pu for pu in per_unit.values() if not pu["fully_rerated"]]
+    if RERATE6:
+        # Gap-leak excluded / seed-missing focals are uncovered too (they
+        # never enter `units`); report by rec_id so rerate_uncovered==[]
+        # is a meaningful postcondition, not a silent drop.
+        _covered = {pu["rec_id"] for pu in per_unit.values()}
+        for _m in changed:
+            if _m["rec_id"] not in _covered:
+                uncovered.append({"kind": _m["kind"], "rec_id": _m["rec_id"],
+                                  "name": _m.get("name"), "tier": _m.get("rerate_tier", "medium"),
+                                  "seed_previous_final": None, "rerate_final": None,
+                                  "n_pairs_completed": 0, "n_pairs_ok": 0, "fully_rerated": False,
+                                  "cost_usd": "0", "reason": "excluded_or_seed_missing"})
     if only:
         # Append mode: never overwrite the original aggregate. Accumulate
         # per-call finals (run-id suffix per record, rated units only) in
@@ -481,6 +562,8 @@ def main():
         AGGREGATE.write_text(json.dumps({"run_id": RUN_ID, "created": datetime.now(timezone.utc).isoformat(),
                                          "seed": SEED, "repeats": REPEATS, "stopped": stopped,
                                          "total_usd": str(total), "per_unit": per_unit,
+                                         "rerate_uncovered": uncovered,
+                                         "transport_failure": sum(1 for e in iterations if e.get("status") == "transport_failure"),
                                          "iterations": iterations}, indent=1, ensure_ascii=False), encoding="utf-8")
     # merge into manifest
     by_rec = {m["rec_id"]: m for m in manifest.get("records", [])}

@@ -7,11 +7,14 @@ call_X(system_text, user_text) -> {"raw_response": str,
 
 Generation settings are uniform across the panel: max_tokens 8000, reasoning
 effort "low". One HTTP attempt per call (the harness never retries). The
-credential is read from /tmp/.openrouter_key into process memory only.
+credential comes from OPENROUTER_KEY env if set, else
+/tmp/.openrouter_key, into process memory only (same precedence as
+consolidate_record / review_link).
 """
 from __future__ import annotations
 
 import json
+import os
 import urllib.request
 from decimal import Decimal
 from pathlib import Path
@@ -22,9 +25,16 @@ TIMEOUT_S = 300
 KEY_FILE = Path("/tmp/.openrouter_key")
 
 
+def _api_key() -> str:
+    k = os.environ.get("OPENROUTER_KEY")
+    if k:
+        return k
+    return KEY_FILE.read_text(encoding="utf-8").strip()
+
+
 def _call(model: str, system_text: str, user_text: str,
           max_tokens: int = MAX_TOKENS, effort: str = "low") -> dict:
-    key = KEY_FILE.read_text(encoding="utf-8").strip()
+    key = _api_key()
     if not key:
         raise RuntimeError("empty provider credential")
     body = json.dumps({
@@ -84,7 +94,7 @@ def call_luna(system_text: str, user_text: str) -> dict:
 
 def call_mimo_medium(system_text: str, user_text: str) -> dict:
     """MiMo V2.6 Flash at thinking effort medium (phase-2 anchored raters)."""
-    key = KEY_FILE.read_text(encoding="utf-8").strip()
+    key = _api_key()
     body = json.dumps({
         "model": "xiaomi/mimo-v2.6-flash",
         "max_tokens": MAX_TOKENS,

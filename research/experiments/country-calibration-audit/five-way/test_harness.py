@@ -908,6 +908,32 @@ class TestPromptLeakGate(unittest.TestCase):
         harness.assert_user_text_clean(
             "HIV incidence remained under 0.1 percent through the period.")
 
+    def test_gate_external_denominator_exemption_guarded(self):
+        # (a) external-index fraction with explicit denominator and value
+        # >1 passes (HRMI-style sub-score, not a map score in [0,1]).
+        harness.assert_user_text_clean(
+            "political participation scores relatively better at 6.4/10 "
+            "while other civil and political rights scored lower")
+        harness.assert_user_text_clean(
+            "an external index value of 8.75 out of 25 was reported")
+        # (b) bare map-score shapes still fail.
+        for bad in ("the safety score is 0.45",
+                    "the national score 0.3 is published",
+                    "safety score 0.62 for visitors",
+                    "rated at 0.45 overall"):
+            with self.assertRaises(harness.HarnessError):
+                harness.assert_user_text_clean("dossier text " + bad)
+        # (c) 0-1 values with a denominator still fail (guard: value >1).
+        for bad in ("participation score 0.45/10", "score 0.45/1",
+                    "score 1.0/10"):
+            with self.assertRaises(harness.HarnessError):
+                harness.assert_user_text_clean("dossier text " + bad)
+        # (d) identity-leak detection untouched by the exemption.
+        leaks = harness.find_identity_leaks(
+            "in Maldives (MDV) the rule applies", "Noonu", "Maldives",
+            "MDV", ["Noonu", "Mal\u00e9"])
+        self.assertEqual(leaks, ["Maldives", "MDV"])
+
     def test_rendered_prompts_pass_gate(self):
         for sched in (harness.country_schedule_path(),
                       harness.admin1_schedule_path("USA")):

@@ -591,10 +591,12 @@ LEAK_PATTERNS = (
     re.compile(r"\bnational score\b", re.I),
     re.compile(r"\bsub-?national score\b", re.I),
     # Exempt external-index values carrying an explicit denominator
-    # ("-8.75 out of 25"): external indices' own scores are facts, not
-    # the map's score (PIPELINE_INVARIANTS \u00a74); a map score never
-    # carries an "out of N" denominator.
-    re.compile(r"\bscores?\b[^.]{0,40}\b\d+\.\d+\b(?!\s+out of\s+\d+)"),
+    # ("-8.75 out of 25", "6.4/10"): external indices' own sub-scores are
+    # facts, not the map's score (PIPELINE_INVARIANTS \u00a74); a map score
+    # never carries a denominator. GUARD: exemption extra conditions in
+    # assert_user_text_clean (see _has_external_denominator) -- value >1
+    # required, so 0-1 map-score shapes (incl. "0.45/10") still fail here.
+    re.compile(r"\bscores?\b[^.]{0,40}\b\d+\.\d+\b"),
     # Reversed form ("0.42 score"): restricted to the map-score range
     # [0,1] — a decimal outside that range ("4.1 protective-law score",
     # "1.9 incidents") is an external index/count, never the map score.
@@ -628,6 +630,21 @@ def parent_rating_block(value: str) -> str:
     _require_parent_rating_value(value)
     return (PARENT_RATING_MARKER + value + "\n"
             + PARENT_RATING_LINE.format(value=value))
+
+
+def _external_denominator_match(pat, m) -> bool:
+    """Guarded exemption for the 'scores ... <value>' pattern only: the
+    match carries an explicit external denominator ('/N' or 'out of N')
+    AND its value is >1. The map safety score lives in [0,1], so a genuine
+    map-score leak can never satisfy either condition; bare shapes and
+    0-1 values with a denominator (e.g. '0.45/10') remain failures."""
+    if not pat.pattern.startswith(r"\bscores?\b"):
+        return False
+    nums = re.findall(r"-?\d+\.\d+", m.group(0))
+    if not nums or float(nums[-1]) <= 1:
+        return False
+    rest = m.string[m.end():m.end() + 30]
+    return bool(re.match(r"\s+out of\s+\d+", rest) or re.match(r"/\d", rest))
 
 
 def assert_user_text_clean(user_text: str, context: str = "user prompt",
@@ -682,8 +699,9 @@ def assert_user_text_clean(user_text: str, context: str = "user prompt",
                 f"exactly, got {region!r}")
         user_text = user_text.replace(block, "", 1)   # strip; remainder is strict
     for pat in LEAK_PATTERNS:
-        m = pat.search(user_text)
-        if m:
+        for m in pat.finditer(user_text):
+            if _external_denominator_match(pat, m):
+                continue
             raise HarnessError(
                 f"prompt leak gate ({context}): score-bearing text at "
                 f"{user_text[max(0, m.start()-60):m.end()+40]!r}")

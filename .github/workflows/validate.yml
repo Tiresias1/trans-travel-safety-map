@@ -21,6 +21,10 @@ jobs:
         run: pip install --quiet shapely
       - name: Score-freeze enforcement tests (must pass BEFORE any build)
         run: python3 tools/test_freeze_paths.py
+      - name: Source-relevance regression tests (floor drops land; relevance gate)
+        run: python3 tools/test_source_relevance.py
+      - name: Per-URL link-review applier tests (prune keep=false; retain keep/unverifiable)
+        run: python3 tools/test_apply_link_review.py
       - name: Validate data + rebuild ranks/meta
         run: python3 tools/build_data.py
       - name: Check committed data is in sync with build output

@@ -407,6 +407,24 @@ RAW_STATUTE = re.compile(
 # substance the dressing test would kill (the LLM gate re-tests IN/OUT regardless).
 TRANS_KEEP = re.compile(r"outing|pat-down|secondary screen|marker mismatch|x marker", re.I)
 
+# SOURCE-RELEVANCE gate (tools/source_relevance.py): a source whose
+# url+title+summary has zero corrected-v3 trans/LGBT vocabulary hits and no
+# authoritative on_topic=true verdict in data/link_review/ (keep=true OR
+# keep=false context_only with on_topic=true) is quarantined from the
+# writer inventory exactly like a DEAD_SOURCE (recorded in the dropped list
+# with its reason, never fed to the writer). An on_topic=true verdict
+# always overrides the screen — vocabulary alone never prunes (Movilh-type
+# false positives are real); context_only is record-relative, not global
+# off-topicness. Identity-leak checks are untouched.
+try:
+    import source_relevance as _SR
+    _SR_ZERO_HIT = _SR.zero_hit_no_keep
+    _SR_KEEP_URLS = lambda rec: _SR.keep_verdict_urls(  # noqa: E731
+        _SR.load_link_review_verdicts())
+except Exception:  # screen unavailable: keep legacy behaviour, never crash a lane
+    _SR_ZERO_HIT = None
+    _SR_KEEP_URLS = lambda rec: set()  # noqa: E731
+
 # POLITICAL/DEVIATION SIGNAL (2026-11-30): blocked/attempted/overridden
 # subnational reforms must be detectable in dossier text for validation and
 # tests. Matching is deliberately narrow: a named blocker/outcome verb).
@@ -457,7 +475,18 @@ def dominant_division_applies(population_share, supplies_majority):
         return False
 
 
-def relevant_claims(rec):
+def relevant_claims(rec, verdicts=None):
+    """Writer inventory for one record: (kept_sources, dropped[(url, reason)]).
+
+    Drops, in order: DEAD_SOURCE summaries, GENERIC_TRAVEL summaries, and
+    zero-vocabulary-hit sources with no authoritative on_topic=true
+    verdict (tools/source_relevance.py; `verdicts` injects the verdict
+    mapping for tests/audits, None loads data/link_review/). Bare-string
+    sources are URLs: kept unless zero-hit-no-keep on the URL text alone
+    (a bare URL has no summary to assert topicality with)."""
+    if verdicts is None:
+        verdicts = _SR.load_link_review_verdicts() if _SR_ZERO_HIT else {}
+    keep_urls = _SR.keep_verdict_urls(verdicts) if _SR_ZERO_HIT else set()
     out, dropped = [], []
     for s in (rec.get("sources") or []):
         if isinstance(s, dict):
@@ -468,8 +497,18 @@ def relevant_claims(rec):
             if GENERIC_TRAVEL.search(claim) and not TRANS_KEEP.search(claim):
                 dropped.append((s.get("url", ""), claim[:60]))
                 continue
+            if _SR_ZERO_HIT and _SR_ZERO_HIT(s, keep_urls):
+                dropped.append((s.get("url", ""),
+                                "source-relevance: zero-hit no on-topic "
+                                "verdict: " + claim[:60]))
+                continue
             out.append(s)
         else:
+            if _SR_ZERO_HIT and _SR_ZERO_HIT(s, keep_urls):
+                dropped.append((str(s),
+                                "source-relevance: zero-hit no on-topic "
+                                "verdict"))
+                continue
             out.append(s)
     return out, dropped
 
@@ -948,9 +987,12 @@ def main():
     if args.apply and rec.get("sources"):
         claim_list = []
         for i, s in enumerate(rec["sources"]):
-            if isinstance(s, dict) and (s.get("summary") or s.get("title")):
+            if isinstance(s, dict) and (s.get("summary") or s.get('title')):
                 # dead sources never derive a blind mirror either
                 if DEAD_SOURCE.search(str(s.get('summary') or s.get('title'))):
+                    continue
+                # quarantined relevance sources never derive one either
+                if _SR_ZERO_HIT and _SR_ZERO_HIT(s, _SR_KEEP_URLS(rec)):
                     continue
                 claim_list.append(f"[{i}] {str(s.get('summary') or s.get('title'))[:400]}")
         if claim_list:

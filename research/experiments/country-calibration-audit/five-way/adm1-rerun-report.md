@@ -5913,3 +5913,29 @@ supplied bounded audit artifacts.
   countries `2f6c5df970380c3df32ccfbf2a722b754bf0380b6e9396064e9e439e594c6087`;
   ADM1 `ee34ca1a78669ce4fbfec99afad8ceba95bfdfbafdcff7548ff9d7ebcc6a5bed`.
   The authorized CASCADE-5 data lane is therefore deployed and verified.
+
+## CASCADE-6 close-out (2026-12-26) — adm1 lane
+
+Scope/root cause and fixes: see the CASCADE-6 close-out in
+`all-countries-rerun-report.md` (off-topic source pruning, per-link
+review, 17-record intake, 40-dossier regeneration incl. 36 adm1,
+check_blind routing/leak-repair hardening, harness external-denominator
+guard; no upper clamp, no weakened identity-leak detection, no
+hand-edited prose).
+
+Rerate (adopted aggregate `dossier_quality_rerate_adm1_cascade6.json`, run
+`dossier-quality-rerate-adm1-cascade6-20261226`, seed 20261127): 116/116
+adm1 focals fully rerated (36 regenerated + 5 blind-only-own + 75
+parent-framework-children incl. COD 26, MDV 19), 688 calls,
+`transport_failure=0`, `rerate_uncovered=[]`, spend $2.9862255279. Country
+lane: 5/5, $0.1495794469. Focal total 121; 15 adm1 band crossings.
+Frozen-presync SHA256
+`d2fa3674c2c193ea7d92bc49825c68877f14389347070d04352f146d50a175ae`.
+
+Sync via the established CASCADE-5 mechanism + RERATE6 mode
+(`adm1_sync_finals.py` 116, `sync_rerate_finals_broader.py` 5), then
+`tools/build_data.py` (233 / 3241). Record-wise verification: only the
+121 focals' score fields changed intentionally; all other changes
+derived-only; no sources/prose/blind changes from sync. Cache
+v=20261130s. Deploy commit/CI/live verification:
+`/tmp/wcape-forensics/deploy-results.json`.

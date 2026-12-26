@@ -365,3 +365,38 @@ Final verification close-out (2026-12-21): the detached final harness exited
 0 with 83/83 tests passing (335.625s). Independent read-only review found no
 deployment blockers; its sole P2 chronology follow-up is recorded in
 `adm1-rerun-report.md`.
+
+## CASCADE-6 close-out (2026-12-26) — country lane
+
+Scope/root cause: CASCADE-6 source-relevance repair. Off-topic (zero
+trans-vocabulary-hit, no per-link KEEP verdict) sources had been carried
+into dossiers; the sweep flagged 244 instances / 181 URLs. Fixes: pruned
+off-topic sources (`tools/apply_links.py`, `audit_relevance_results.py`,
+`consolidate_record.py` relevance quarantine), per-link review lane
+(`tools/review_link.py`, `review_flagged_links.py`, `apply_link_review.py`,
+`data/link_review/`), intake restoration for 17 pruned records
+(`data/intake_out/pruning17_*.json`), regeneration of 40 dossiers
+(4 country + 36 adm1) with check_blind routing/leak-repair hardening, and
+the harness external-denominator exemption guard. No upper clamp; identity
+leak detection not weakened; no hand-edited prose.
+
+Rerate (adopted aggregate `dossier_quality_rerate_cascade6.json`, run
+`dossier-quality-rerate-cascade6-20261226`, seed 20261127): 5/5 country
+focals fully rerated (ESH, GIB, MDV, MEX regenerated + COD blind-only),
+`transport_failure=0`, `rerate_uncovered=[]`, spend $0.1495794469. ADM1
+lane: 116/116 fully rerated, spend $2.9862255279, 688 calls (see
+`adm1-rerun-report.md`). Focal total 121; 15 adm1 band crossings, 0 country
+band crossings. Frozen-presync SHA256
+`d2fa3674c2c193ea7d92bc49825c68877f14389347070d04352f146d50a175ae`.
+
+Sync: established CASCADE-5 mechanism extended with RERATE6 mode
+(`sync_rerate_finals_broader.py` 5 countries, `adm1_sync_finals.py` 116
+adm1; parents frozen anchors, focal-only updates, no upper clamp), then
+`tools/build_data.py` recomputed ranks/divisionSpread (233 countries /
+3241 adm1). Record-wise verification vs pre-sync: only the 121 focals'
+score/iterativeScore/band/scoreProvenance/ratedAt changed; all other
+changes derived-only (rank/worldRank/countryRank/divisionSpread/
+lowEndUncertain); no sources/prose/blind changes from sync. Cache
+v=20261130r → v=20261130s (3 refs). Deploy commit recorded in the
+accompanying commit; CI/Pages/live verification in
+`/tmp/wcape-forensics/deploy-results.json` (CASCADE-6 deploy addendum).

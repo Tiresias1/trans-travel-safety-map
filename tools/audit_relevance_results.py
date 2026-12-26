@@ -14,6 +14,13 @@ Modes:
               reviewed — never partial-prune); write
               data/relevance_findings.json {who: {pruned:[urls],
               false_claims:[...], search_updates:[...]}}
+
+Floor semantics (FIXED): the old FLOOR=2 floor-keep subtracted the
+"least-bad" off-topic sources from the drop set, so wrong sources survived
+as evidence (Western Cape). Now floor_kept is a SIGNAL ONLY: it names the
+sources a future research wave would have kept, the true drop set is always
+written to the record, and the record gets needsIntake=True. rank_verdict
+survives solely to rank that signal list.
 """
 from __future__ import annotations
 import json, sys
@@ -37,7 +44,7 @@ def load_results():
 def url_of(s):
     return s.get("url") if isinstance(s, dict) else s
 
-FLOOR = 2  # never leave a record under this many sources; survivors are queued for research
+FLOOR = 2  # signal threshold only: landing <2 sources sets needsIntake; it never retains dropped sources
 
 def rank_verdict(v):
     """Best-of-the-worst ordering for floor-keeps: on-topic & unverifiable > contradicted."""
@@ -45,18 +52,22 @@ def rank_verdict(v):
             {"partial": 0, "unverifiable": 1, "yes": 0, "no": 2}.get(v.get("supports"), 3))
 
 def prunable(sources, verdicts):
-    """Return (drop_set, floor_kept, needs_research)."""
+    """Return (drop_set, floor_signal, needs_research).
+
+    drop_set is EVERY keep=false/on_topic=false URL — floor logic must
+    never subtract from it. floor_signal lists the least-bad dropped URLs
+    up to the FLOOR shortfall (informational: what research would replace);
+    needs_research is True when floor_signal is non-empty or nothing
+    survives."""
     drop = {u for u, v in verdicts.items()
             if v.get("keep") is False or v.get("on_topic") is False}
     kept = sum(1 for s in sources if url_of(s) not in drop)
-    floor_kept = []
+    floor_signal = []
     if kept < FLOOR:
         candidates = sorted((url_of(s) for s in sources if url_of(s) in drop),
                             key=lambda u: rank_verdict(verdicts[u]))
-        need = FLOOR - kept
-        floor_kept = candidates[:need]
-        drop -= set(floor_kept)
-    return drop, floor_kept, bool(floor_kept) or kept == 0
+        floor_signal = candidates[:FLOOR - kept]
+    return drop, floor_signal, bool(floor_signal) or kept == 0
 
 def main() -> int:
     apply = "--apply" in sys.argv
@@ -91,7 +102,7 @@ def main() -> int:
                        if v.get("note") and v.get("supports") is not True}}
         findings[who] = f
         if needs:
-            research_needed[who] = {"reason": "floor-kept low-quality sources",
+            research_needed[who] = {"reason": "pruned below floor; replacement research needed",
                                     "false_claims": f["false_claims"]}
         if f["pruned"] or f["false_claims"]:
             print(f"{who}: drop {len(all_drop)}"
@@ -112,7 +123,8 @@ def main() -> int:
             r["sources"] = [s for s in r["sources"] if url_of(s) not in drop2]
             pruned_urls += before - len(r["sources"])
             if needs:
-                research_needed[who] = {"why": f"{len(r['sources'])} usable sources remain ({len(fkeep)} weakest kept as floor)", "false_claims": f["false_claims"]}
+                r["needsIntake"] = True
+                research_needed[who] = {"why": f"{len(r['sources'])} usable sources remain after pruning {len(fkeep)} floor-signal source(s) dropped as least-bad", "false_claims": f["false_claims"]}
         else:
             iso, name = who.split("/", 1)
             sids = [sid for sid, r in a.items() if r.get("iso3") == iso and r.get("name") == name]
@@ -128,7 +140,8 @@ def main() -> int:
                 r["sources"] = [s for s in r["sources"] if url_of(s) not in drop2]
                 pruned_urls += before - len(r["sources"])
                 if needs:
-                    research_needed[who] = {"why": f"{len(r['sources'])} usable sources remain ({len(fkeep)} weakest kept as floor)", "false_claims": f["false_claims"]}
+                    r["needsIntake"] = True
+                    research_needed[who] = {"why": f"{len(r['sources'])} usable sources remain after pruning {len(fkeep)} floor-signal source(s) dropped as least-bad", "false_claims": f["false_claims"]}
     if apply:
         json.dump(findings, open(ROOT / "data/relevance_findings.json", "w"),
                   ensure_ascii=False, indent=1)
