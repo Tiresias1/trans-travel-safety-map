@@ -291,7 +291,7 @@ class TestRerate7FocalLoading(unittest.TestCase):
 
     def test_focal_loading_and_frozen_partners(self):
         import os, subprocess
-        focal_path = Path("/tmp/wcape-forensics/focal-cascade7.json")
+        focal_path = HERE / "research" / "focal-cascade7.json"
         frozen_path = HERE / "runs" / "dossier-quality-rerate-cascade7-20261226" / "frozen-presync.json"
         if not focal_path.exists() or not frozen_path.exists():
             self.skipTest("cascade7 focal/frozen artifacts not present")

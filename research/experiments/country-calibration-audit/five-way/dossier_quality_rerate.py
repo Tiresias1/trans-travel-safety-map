@@ -93,13 +93,13 @@ def _rerate6_focals():
                     "status": "written", "sweep_confidence": "", "focal6_category": f.get("category")})
     return out
 # RERATE7 (CASCADE-7, 2026-12-26): same pattern for the CASCADE-7 focal
-# set from /tmp/wcape-forensics/focal-cascade7.json (rendered blind payload
+# set from research/focal-cascade7.json (rendered blind payload
 # changed vs the c27c4211 pre-remediation LIVE baseline), fresh cascade7
 # run dirs / aggregates, frozen-presync seeds/partners/priority from the
 # pre-rerate working snapshot, zero-transport-failure discipline.
 # RERATE7 takes precedence over RERATE6..2 when set.
 RERATE7 = os.environ.get("RERATE7") == "1"
-_FOCAL7 = Path("/tmp/wcape-forensics/focal-cascade7.json")
+_FOCAL7 = HERE / "research" / "focal-cascade7.json"
 def _rerate7_focals():
     doc = json.loads(_FOCAL7.read_text(encoding="utf-8"))
     out = []
