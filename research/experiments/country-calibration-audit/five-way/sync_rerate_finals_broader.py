@@ -77,7 +77,7 @@ def verify_recordwise(before, after, focal_ids):
     return {"unexpected": 0}
 
 def sync(kind, path, finals, focal_ids=None):
-    doc = json.loads(path.read_text())
+    doc = json.loads(path.read_text(encoding="utf-8"))
     before = copy.deepcopy(doc)
     n = 0
     for rec_id, pu in finals.items():
@@ -141,12 +141,12 @@ def sync(kind, path, finals, focal_ids=None):
     if RERATE7:
         verify_recordwise(before, doc, focal_ids or set())
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1))
+    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(path)
     return n
 
 def main():
-    agg = json.loads(AGG.read_text())
+    agg = json.loads(AGG.read_text(encoding="utf-8"))
     finals = {}
     for region, pu in agg.get("per_unit", {}).items():
         finals[pu["rec_id"]] = pu

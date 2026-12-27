@@ -34,7 +34,7 @@ MODEL = os.environ.get("LANE_MODEL", "xiaomi/mimo-v2.6-flash")
 FALLBACK_MODEL = os.environ.get("LANE_FALLBACK_MODEL", "")
 _guardrail_fallback_logged = False
 
-STYLE = (ROOT / "tools" / "STYLE_RULES.md").read_text()
+STYLE = (ROOT / "tools" / "STYLE_RULES.md").read_text(encoding="utf-8")
 
 SYSTEM = f"""You are the dossier writer for a trans-visitor travel-safety map. You
 rewrite one jurisdiction's dossier from its LIVE source inventory.

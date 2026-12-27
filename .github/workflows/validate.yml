@@ -18,7 +18,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install deps
-        run: pip install --quiet shapely
+        # pytest is required by the CASCADE gate regression step below;
+        # setup-python's CPython does not inherit the runner image's
+        # preinstalled pytest, so it must be installed explicitly here.
+        run: pip install --quiet shapely pytest
       - name: Score-freeze enforcement tests (must pass BEFORE any build)
         run: python3 tools/test_freeze_paths.py
       - name: Source-relevance regression tests (floor drops land; relevance gate)
