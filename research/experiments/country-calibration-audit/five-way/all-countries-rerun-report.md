@@ -403,4 +403,34 @@ accompanying commit; CI/Pages/live verification in
 
 ## CASCADE-7 close-out (2026-12-27, deployed)
 
-Scope: evidence-quality remediation — 72 source-summary corrections across 70 records (36 URLs, exact-match full-text-verified), 1 restore (Central Luzon <- Philippines TIP), 74 dossiers regenerated (25 country + 49 adm1), 392 focals rerated (25 country + 367 adm1), seed 20261127. Spend: regen ~$0.2834 (incl. $0.0068 rejection repairs), rerate $9.6087 (country $0.6686 + adm1 $8.9401), review waves ~$0.073. Postconditions: both aggregates transport_failure=0, rerate_uncovered=[]; sync record-wise verification unexpected=0 (0 sources/prose/blind mutations); band crossings 35 (3 country: MCO/KAZ/SYR; 32 adm1). Deploy: build 233/3241, cache v=20261130s->t (3 refs), explicit-pathspec commit, CI validation + Pages success, live data byte-identical to local with all 392 focal scores matching the adopted aggregates (machine record `/tmp/wcape-forensics/cascade7-deploy-results.json`).
+Scope (evidence-quality remediation): 53-URL re-review wave; 72
+source-summary corrections on 70 records via full-text-verified
+exact-match propagation (36 URLs); 1 restore (Central Luzon
+`36201628B47630810559445` <- Philippines TIP); 74 dossiers regenerated
+(25 country + 49 adm1), incl. 5 gate rejections repaired (IND, Andaman,
+Gujarat, North Carolina, Nova Scotia); 392 units rerated (25 country +
+367 adm1). Root-cause fixes: `review_link.py` HTML prompt cap
+12000->120000 + PDF cap 30000->150000 + `text_truncated` flag +
+truncated-negative -> unverifiable + wrapper/binary-no-text ->
+unverifiable + Wayback raw-PDF fetch; `apply_link_review.py`
+`_materially_differs` + `is_full_text_verified` + `--only-urls` +
+`--restore-from-baseline` + `find_verdict_exact` (exact match for
+propagation/restore, prefix match only for pruning);
+`consolidate_record.py`: `_negation_governs` mid-paragraph fix +
+`derive_blind_source_summaries` bounded count_mismatch retry; sync
+RERATE7 mode + record-wise verification. Spend: regen ~$0.2834 +
+rerate country $0.6685538607 + adm1 $8.9400977791 = $9.6087, plus
+review waves ~$0.1527. Band crossings: 35 total — 3 country (MCO
+Elevated->Reduced 0.5784->0.6058, KAZ Elevated->High 0.4844->0.3929,
+SYR High->Severe 0.2416->0.1638) and 32 adm1 (full id list in
+`/tmp/wcape-forensics/cascade7-sync-verify.json`). Postconditions:
+both aggregates `transport_failure=0`, `rerate_uncovered=[]`;
+sync unexpected=0, 0 sources/prose/blind mutations. Deploy
+verification: live sha256 countries
+`92f8ec35f6a8a8bc9d90f67587670e43f2f63f9bff31df908dcdf7f91766091b`,
+admin1 `c448e3d1c43fec83dc4f0741515ac049169dcb250f298b628ed28a3284d66595`
+(byte-identical to local; 233 countries / 3241 ADM1; cache
+v=20261130t); CI 9b5d4d0f validate+Pages success (Python-3.12 CI fix:
+pip install pytest + `encoding=utf-8`; see
+`/tmp/wcape-forensics/ci-fix-results.json`). Machine record:
+`/tmp/wcape-forensics/cascade7-deploy-results.json`.

@@ -5940,6 +5940,36 @@ derived-only; no sources/prose/blind changes from sync. Cache
 v=20261130s. Deploy commit/CI/live verification:
 `/tmp/wcape-forensics/deploy-results.json`.
 
-## CASCADE-7 close-out (2026-12-27, deployed)
+## CASCADE-7 close-out (2026-12-27, deployed) — adm1 lane
 
-367 adm1 focals rerated ($8.9401, transport_failure=0, rerate_uncovered=[]); 32 adm1 band crossings. Sync record-wise verification unexpected=0, derived-only elsewhere. Build 233 countries / 3241 adm1; cache v=20261130t (3 refs). Live data byte-identical to local; focal scores match adopted adm1 aggregate. Full close-out in `all-countries-rerun-report.md` CASCADE-7 section; machine record `/tmp/wcape-forensics/cascade7-deploy-results.json`.
+Scope (evidence-quality remediation): 53-URL re-review wave; 72
+source-summary corrections on 70 records via full-text-verified
+exact-match propagation (36 URLs); 1 restore (Central Luzon
+`36201628B47630810559445` <- Philippines TIP); 74 dossiers regenerated
+(25 country + 49 adm1), incl. 5 gate rejections repaired (IND, Andaman,
+Gujarat, North Carolina, Nova Scotia); 392 units rerated (25 country +
+367 adm1; adm1 lane 367 focals incl. 49 regenerated + parent-framework
+children). Root-cause fixes: `review_link.py` HTML prompt cap
+12000->120000 + PDF cap 30000->150000 + `text_truncated` flag +
+truncated-negative -> unverifiable + wrapper/binary-no-text ->
+unverifiable + Wayback raw-PDF fetch; `apply_link_review.py`
+`_materially_differs` + `is_full_text_verified` + `--only-urls` +
+`--restore-from-baseline` + `find_verdict_exact` (exact match for
+propagation/restore, prefix match only for pruning);
+`consolidate_record.py`: `_negation_governs` mid-paragraph fix +
+`derive_blind_source_summaries` bounded count_mismatch retry; sync
+RERATE7 mode + record-wise verification
+(`adm1_sync_finals.py`). Spend: regen ~$0.2834 + rerate country
+$0.6685538607 + adm1 $8.9400977791 = $9.6087, plus review waves
+~$0.1527. Band crossings: 35 total (3 country; 32 adm1 — full list in
+`/tmp/wcape-forensics/cascade7-sync-verify.json`). Postconditions:
+both aggregates `transport_failure=0`, `rerate_uncovered=[]`;
+sync unexpected=0, 0 sources/prose/blind mutations, 2628 non-focal
+adm1 derived-only changes. Deploy verification: live sha256 countries
+`92f8ec35f6a8a8bc9d90f67587670e43f2f63f9bff31df908dcdf7f91766091b`,
+admin1 `c448e3d1c43fec83dc4f0741515ac049169dcb250f298b628ed28a3284d66595`
+(byte-identical to local; 233 countries / 3241 ADM1; cache
+v=20261130t); CI 9b5d4d0f validate+Pages success (Python-3.12 CI fix:
+pip install pytest + `encoding=utf-8`; see
+`/tmp/wcape-forensics/ci-fix-results.json`). Machine record:
+`/tmp/wcape-forensics/cascade7-deploy-results.json`.
