@@ -53,6 +53,17 @@ Same gates/repair as CASCADE-6, plus the general unverifiable-source
 quarantine in blind derivation (consolidate_record.relevant_claims +
 _blind_source_claims here): keep=null AND on_topic=null sources stay in
 visible sources[] but never derive blindSourceSummaries.
+CASCADE-8 (2026-12-28): chronology grounding. Same generalized
+forced-inclusion lane (CASCADE8=1 reads
+research/cascade8-forced-inclusion.json; own run dir + manifests,
+suffix cascade8-20261228) plus: the deterministic date-grounding gate
+(consolidate_record.chronology_grounding_problems, wired into
+pre_gate_problems as stage1_chronology), a bounded <=2-attempt
+GROUNDING CORRECTION regeneration retry (stage1_chronology or a
+high-confidence semantic-audit violation), and the cheap-model
+chronology_audit_violations safety net (blocking only when a violation
+quotes the conflicting source verbatim; low-confidence entries are
+logged on the manifest entry and never block).
 
 On pass, writes ONLY the eight text fields (+ drops displaySummary) to
 data/countries.json or data/admin1.json under the shared .apply.lock,
@@ -65,6 +76,7 @@ verdict, changes, regen cost/status).
 from __future__ import annotations
 
 import fcntl
+import html
 import json
 import os
 import re
@@ -152,12 +164,25 @@ CASCADE7 = os.environ.get("CASCADE7") == "1"
 CASCADE7_MAX_USD = Decimal(os.environ.get(
     "CASCADE7_MAX_USD", os.environ.get("CASCADE6_MAX_USD", "10")))
 CASCADE7_FORCED = HERE / "research" / "cascade7-forced-inclusion.json"
-# Active forced-inclusion lane (None when neither CASCADE6 nor
-# CASCADE7 is set). FORCED mirrors the CASCADE6 name for the lane.
-FORCED_SUFFIX = ("cascade7" if CASCADE7 else
+# CASCADE-8 (2026-12-28): chronology-grounding lane (forced-inclusion
+# machinery of CASCADE-6/7 + the deterministic date gate, the bounded
+# GROUNDING CORRECTION retry and the semantic chronology audit net).
+# CASCADE8 takes precedence over CASCADE7..2; scope is read from
+# research/cascade8-forced-inclusion.json at runtime.
+CASCADE8 = os.environ.get("CASCADE8") == "1"
+CASCADE8_MAX_USD = Decimal(os.environ.get(
+    "CASCADE8_MAX_USD",
+    os.environ.get("CASCADE7_MAX_USD", os.environ.get("CASCADE6_MAX_USD", "10"))))
+CASCADE8_FORCED = HERE / "research" / "cascade8-forced-inclusion.json"
+# Active forced-inclusion lane (None when none of CASCADE6..8 is set).
+# FORCED mirrors the CASCADE6 name for the lane.
+FORCED_SUFFIX = ("cascade8" if CASCADE8 else
+                 "cascade7" if CASCADE7 else
                  "cascade6" if CASCADE6 else None)
-FORCED = CASCADE7_FORCED if CASCADE7 else CASCADE6_FORCED
-FORCED_MAX_USD = CASCADE7_MAX_USD if CASCADE7 else CASCADE6_MAX_USD
+FORCED = (CASCADE8_FORCED if CASCADE8 else
+          CASCADE7_FORCED if CASCADE7 else CASCADE6_FORCED)
+FORCED_MAX_USD = (CASCADE8_MAX_USD if CASCADE8 else
+                  CASCADE7_MAX_USD if CASCADE7 else CASCADE6_MAX_USD)
 # Legacy CASCADE6_* aliases keep referring to the CASCADE-6 lane even
 # under CASCADE7 (tests/imports), so they are NOT rebound to FORCED.
 CASCADE6_FORCED = CASCADE6_FORCED
@@ -177,12 +202,14 @@ _CASCADE5_PROBLEM_CLASSES = (
 )
 _CASCADE5_BLIND_STAGES = ("blind_gate", "blind_gate_repair_failed",
                           "blind_gate_post_repair")
-_RUN_DATES = {"cascade6": "20261225", "cascade7": "20261226"}
+_RUN_DATES = {"cascade6": "20261225", "cascade7": "20261226",
+              "cascade8": "20261228"}
 def _run_id(suffix):
     _date = _RUN_DATES.get(suffix, "20261130")
     return (f"dossier-quality-cascade-adm1-{suffix}-{_date}" if _ADM1
             else f"dossier-quality-cascade-{suffix}-{_date}")
-RUN_ID = (_run_id("cascade7") if CASCADE7 else
+RUN_ID = (_run_id("cascade8") if CASCADE8 else
+          _run_id("cascade7") if CASCADE7 else
           _run_id("cascade6") if CASCADE6 else
           _run_id("cascade5") if CASCADE5 else
           _run_id("cascade4") if CASCADE4 else
@@ -200,6 +227,7 @@ def _manifest_name(suffix):
     return (f"dossier-quality-manifest-adm1-{suffix}.json" if _ADM1
             else f"dossier-quality-manifest-{suffix}.json")
 MANIFEST = HERE / "research" / (
+    _manifest_name("cascade8") if CASCADE8 else
     _manifest_name("cascade7") if CASCADE7 else
     _manifest_name("cascade6") if CASCADE6 else
     _manifest_name("cascade5") if CASCADE5 else
@@ -275,11 +303,13 @@ def blind_gate(out, kind, rec, countries, admin1):
     return problems
 
 
-def pre_gate_problems(out, rec):
+def pre_gate_problems(out, rec, parent_summ=""):
     """Stages 1-2 of the cascade validator chain (valid_summary +
-    validate_output, then the summary-length-collapse guard), returned
-    tagged with the failing stage. Empty list means the attempt is
-    cleared for the blind gate (stage 3)."""
+    validate_output + the CASCADE-8 chronology-grounding gate, then the
+    summary-length-collapse guard), returned tagged with the failing
+    stage. Empty list means the attempt is cleared for the blind gate
+    (stage 3). `parent_summ` is the parent context text (prose + parent
+    source inventory, see CR.chronology_parent_context) for ADM1 records."""
     problems = []
     for k in ("summary", "tangentialFactors", "localsOnly", "outOfScopeNotes"):
         if k in out and not CR.valid_summary(out[k]):
@@ -287,6 +317,10 @@ def pre_gate_problems(out, rec):
     CR.validate_output(out, problems)
     problems = [("stage1_validate_output:" + p if not p.startswith("stage1_")
                  else p) for p in problems]
+    # CASCADE-8 deterministic chronology-grounding gate (general): flags
+    # only unsupported full day-month-year dates in visible+blind fields;
+    # years are advisory-only and never block here.
+    problems += CR.chronology_grounding_problems(out, rec, parent_summ)
     if problems:
         return problems
     # Source-relevance gate (stage 1.5): a record still carrying a
@@ -568,6 +602,226 @@ def derive_blind_source_summaries(rec, add_cost):
         return None, info
     info["status"] = "ok"
     return merged, info
+
+
+# ---- CASCADE-8 semantic chronology audit (cheap model, paid only when invoked) ----
+# The deterministic gate (consolidate_record.chronology_grounding_problems)
+# cannot see subject linkage or report-date semantics (the Missouri ordering/
+# attribution class). This cheap-model audit is the safety net: it reads the
+# visible prose against the SAME numbered retained source inventory the writer
+# saw and returns JSON violations with verbatim quotes. A violation counts as
+# BLOCKING only when it quotes the conflicting source verbatim (and its dossier
+# quote appears verbatim in the prose); everything else is logged for review.
+# Paid calls happen ONLY when this function is explicitly invoked (regen lanes /
+# an explicit --audit sweep), never on import or in offline tests.
+_CHRONOLOGY_AUDIT_SYSTEM = (
+    "You audit a trans-visitor travel-safety dossier for chronology grounding "
+    "and attribution errors.")
+_CHRONOLOGY_AUDIT_PROMPT = """Audit the DOSSIER against the SOURCE INVENTORY the writer saw.
+Report ONLY chronology / attribution violations. Kinds:
+- unsupported_date: the dossier states a date no source supports.
+- date_contradicts_source: the dossier's date differs from the date a source states for that event.
+- dateline_as_event_date: a source's leading publication dateline (e.g. "NewsHour report (29 August 2023): ...") is asserted as the event date.
+- ordering_inverted: the chronology puts an alleged cause AFTER its effect, or moves a step under a later decision it does not answer (e.g. an appeal of one ruling described after a later ruling).
+- attribution_drift: a step/statement is attributed to the wrong decision, actor or date.
+Rules:
+- A leading parenthetical dateline in a source summary is the REPORT's publication date, never the date of the event it reports.
+- Do not use outside world knowledge as support; only the SOURCE INVENTORY counts.
+- Report a violation only when you can quote the dossier VERBATIM in "quote" and, when a source bears on it, quote that source VERBATIM in "source_quote" with its 0-based "source_index" in the inventory below.
+- Return {"violations": []} when the dossier is clean. No prose, no fences.
+Return ONLY JSON: {"violations": [{"field": "summary|tangentialFactors|localsOnly|outOfScopeNotes", "quote": "<verbatim dossier sentence>", "source_index": <int or null>, "source_quote": "<verbatim source excerpt or empty>", "kind": "unsupported_date|date_contradicts_source|dateline_as_event_date|ordering_inverted|attribution_drift"}]}"""
+
+
+def _audit_norm(text):
+    t = html.unescape(str(text or ""))
+    t = re.sub(r"<[^>]+>", " ", t)
+    return re.sub(r"\s+", " ", t).strip().lower()
+
+
+def _chronology_inventory(rec):
+    """The writer-visible numbered source inventory (same screen as
+    build_user: relevant_claims kept sources, full claims) for the audit."""
+    kept, _dropped = CR.relevant_claims(rec or {})
+    lines, texts = [], []
+    for i, s in enumerate(kept):
+        if isinstance(s, dict):
+            claim = s.get("summary") or s.get("title") or ""
+            lines.append(f"[{i}] ({s.get('url','')}; published "
+                         f"{s.get('published') or 'unknown'}) {claim}")
+            texts.append(" ".join(str(s.get(f) or "") for f in
+                                  ("url", "published", "title", "summary")))
+        else:
+            lines.append(f"[{i}] {s}")
+            texts.append(str(s))
+    return lines, texts
+
+
+def _accept_chronology_audit(entries, source_texts, prose_text):
+    """Strict acceptance of the audit's violations list: each kept entry is a
+    dict with a non-empty `quote`. `blocking` is True ONLY for a
+    high-confidence violation that quotes the source verbatim (source_quote
+    found in that source's text) AND whose dossier quote is verbatim in the
+    prose; low-confidence entries are kept for logging but never block."""
+    norm_sources = [_audit_norm(t) for t in source_texts]
+    norm_prose = _audit_norm(prose_text)
+    out = []
+    for e in entries:
+        if not isinstance(e, dict):
+            continue
+        quote = e.get("quote")
+        if not isinstance(quote, str) or not quote.strip():
+            continue
+        kind = str(e.get("kind") or "")
+        field = str(e.get("field") or "summary")
+        try:
+            idx = int(e.get("source_index")) if e.get("source_index") is not None else None
+        except (TypeError, ValueError):
+            idx = None
+        sq = e.get("source_quote") if isinstance(e.get("source_quote"), str) else ""
+        nq, nsq = _audit_norm(quote), _audit_norm(sq)
+        source_verified = False
+        if len(nsq) >= 8:
+            if idx is not None and 0 <= idx < len(norm_sources) \
+                    and nsq in norm_sources[idx]:
+                source_verified = True
+            elif any(nsq in t for t in norm_sources):
+                source_verified = True
+        quote_verified = bool(nq) and nq in norm_prose
+        out.append({"field": field, "quote": quote.strip()[:600],
+                    "source_index": idx, "kind": kind,
+                    "source_quote": sq.strip()[:600] if sq else "",
+                    "source_quote_verified": source_verified,
+                    "quote_verified": quote_verified,
+                    "blocking": bool(source_verified and quote_verified)})
+    return out
+
+
+def chronology_audit_violations(out, rec, add_cost, info=None):
+    """CASCADE-8 semantic chronology audit (cheap model, PAID).
+
+    One PM.call_v4_cascade ("mimo") call over the record's visible prose and
+    the numbered retained source inventory; returns accepted violation dicts
+    (each with `blocking`). `add_cost(Decimal)` is called immediately after
+    the provider call returns (before any parsing, same as the other paid
+    lanes). Non-blocking outcomes (transport failure, unknown charge,
+    malformed reply) are recorded in `info` and return [] -- never crash, never
+    block a write. Callers route blocking violations to the bounded grounding
+    retry; low-confidence entries are logged and never block."""
+    if info is None:
+        info = {}
+    kept_lines, source_texts = _chronology_inventory(rec)
+    prose = _audit_norm(CR._chrono_norm_text(" \n ".join(
+        str(out.get(k) or "") for k in VISIBLE_FIELDS)))
+    user = (f"{_CHRONOLOGY_AUDIT_PROMPT}\n\nDOSSIER PROSE:\n{prose}\n\n"
+            f"SOURCE INVENTORY:\n" + "\n".join(kept_lines))
+    try:
+        res = PM.call_v4_cascade("mimo", _CHRONOLOGY_AUDIT_SYSTEM, user)
+    except Exception as ex:
+        info.update(status=f"transport_failure:{type(ex).__name__}",
+                    reason=str(ex)[:300])
+        return []
+    usage = res.get("usage") or {}
+    if usage.get("cost_usd") is None:
+        info.update(status="unknown_charge", usage=usage)
+        return []
+    add_cost(Decimal(str(usage["cost_usd"])))  # account before parsing
+    info["usage"] = usage
+    try:
+        raw = json.loads(res["raw_response"])
+        content = ((raw.get("choices") or [{}])[0].get("message") or {}
+                   ).get("content") or ""
+    except Exception:
+        info["status"] = "malformed_reply"
+        return []
+    parsed = None
+    try:
+        parsed = json.loads(content)
+    except Exception:
+        m = re.search(r"\{.*\}", content, re.S)
+        if m:
+            try:
+                parsed = json.loads(m.group(0))
+            except Exception:
+                parsed = None
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("violations"), list):
+        info["status"] = "malformed_reply"
+        return []
+    violations = _accept_chronology_audit(parsed["violations"], source_texts, prose)
+    info["status"] = "ok"
+    info["n_violations"] = len(violations)
+    info["n_blocking"] = sum(1 for v in violations if v.get("blocking"))
+    return violations
+
+
+def build_grounding_correction(problems, violations=()):
+    """The GROUNDING CORRECTION feedback block appended to the user prompt for
+    the bounded grounding retry: lists the flagged dates (with the nearest
+    source date where the deterministic gate found one) and any blocking audit
+    violation quotes."""
+    lines = ["GROUNDING CORRECTION — the previous answer contained dates or "
+             "chronology claims not grounded in the source inventory:"]
+    for p in (problems or []):
+        if "stage1_chronology:" in str(p):
+            lines.append("  - " + str(p))
+    for v in (violations or []):
+        if not isinstance(v, dict) or not v.get("blocking"):
+            continue
+        lines.append(
+            f"  - {v.get('kind')}: dossier quote '{v.get('quote')}' vs "
+            f"source quote '{v.get('source_quote')}'")
+    lines.append(
+        "For each flagged date: cite the source that states it (with that "
+        "source's exact date), reduce the date to the precision the source "
+        "gives, or drop the date. Never turn a publication dateline into an "
+        "event date, never assert a causality or ordering a source does not "
+        "state, and attach each procedural step to the decision it answers. "
+        "Keep every other claim; output ONLY the complete JSON object.")
+    return "\n".join(lines)
+
+
+def chronology_retry_call(user, grounding_block, e, total):
+    """CASCADE-8 bounded grounding retry: ONE feedback generation call with the
+    GROUNDING CORRECTION block appended to the user prompt, cost-accounted
+    immediately (same pattern as no_json_retry_call / leak_repair_cost_usd).
+    Returns (out_or_None, content, total). The caller re-runs the full chain
+    on out; there is never a second feedback retry (cap = 2 attempts total)."""
+    retry_user = user + "\n\n" + grounding_block
+    try:
+        res = PM.call_v4_cascade("mimo", CR.SYSTEM, retry_user)
+    except Exception as ex:
+        e["chronology_retry_error"] = f"{type(ex).__name__}: {ex}"
+        e["chronology_retry_status"] = "gap_transport_retry_failed"
+        return None, "", total
+    usage = res.get("usage") or {}
+    cost = usage.get("cost_usd")
+    if cost is None:
+        e["chronology_retry_status"] = "unknown_charge"
+        return None, "", total
+    total += Decimal(str(cost))
+    delta = Decimal(str(cost))
+    e["cost_usd"] = str(Decimal(str(e.get("cost_usd", "0"))) + delta)
+    e["chronology_retry_cost_usd"] = str(
+        Decimal(str(e.get("chronology_retry_cost_usd", "0"))) + delta)
+    e["chronology_retry_usage"] = usage
+    try:
+        raw = json.loads(res["raw_response"])
+        content = ((raw.get("choices") or [{}])[0].get("message") or {}
+                   ).get("content") or ""
+    except Exception as ex:
+        e["chronology_retry_error"] = f"{type(ex).__name__}: {ex}"
+        e["chronology_retry_status"] = "gap_transport_retry_failed"
+        return None, "", total
+    out = parse_generation_json(content)
+    e["chronology_retry_status"] = "ok" if out is not None else "no_json"
+    return out, content, total
+
+
+def grounding_retry_call(user, rec, parent_summ, problems, violations, e, total):
+    """One bounded grounding regeneration attempt (feedback block built from
+    the flagged stage1_chronology problems and/or blocking audit violations).
+    Returns (out_or_None, content, total); never writes."""
+    block = build_grounding_correction(problems, violations)
+    return chronology_retry_call(user, block, e, total)
 
 
 def persist_rejected(e, out, stage, problems):
@@ -905,6 +1159,279 @@ def apply_write(kind, rec_id, out):
             fcntl.flock(lf, fcntl.LOCK_UN)
 
 
+def process_record(rec, kind, rec_id, entry_sweep, countries, admin1, total):
+    """Generate, gate, repair and write ONE record (the cascade write-loop
+    body). Returns (e, total). CASCADE-8 additions: the bounded grounding
+    retry on stage1_chronology problems and high-confidence semantic-audit
+    violations (one feedback generation call carrying the GROUNDING
+    CORRECTION block; max 2 attempts total) and the semantic chronology audit
+    net on forced lanes (blocking only when a violation quotes the conflict
+    source verbatim; low-confidence entries are logged and never block)."""
+    before = {k: len(str(rec.get(k) or "")) for k in FIELDS}
+    before_fields = {k: rec.get(k) for k in FIELDS}
+    parent_summ = ""
+    parent_ctx = ""
+    if kind == "admin1":
+        _parent_rec = countries.get(rec.get("iso3"))
+        parent_summ = str((_parent_rec or {}).get("summary") or "")
+        parent_ctx = CR.chronology_parent_context(_parent_rec)
+    user = CR.build_user(rec, parent_summ)
+    e = {"kind": kind, "rec_id": rec_id, "name": rec.get("name"),
+         "sweep_verdict": entry_sweep.get("verdict"),
+         "sweep_confidence": (entry_sweep.get("parsed") or {}).get("confidence"),
+         "before_chars": before, "before_fields": before_fields}
+    try:
+        # CASCADE-3+ uses the raised-token cascade call (24,000);
+        # CASCADE-2/base lanes keep call_v4 (16,000) unchanged.
+        res = (PM.call_v4_cascade("mimo", CR.SYSTEM, user)
+               if (FORCED_SUFFIX or CASCADE3 or CASCADE4 or CASCADE5) else PM.call_v4("mimo", CR.SYSTEM, user))
+        usage = res.get("usage") or {}
+        cost = usage.get("cost_usd")
+        if cost is None:
+            e.update({"status": "gap_unknown_charge", "usage": usage})
+        else:
+            total += Decimal(str(cost)); e["cost_usd"] = str(cost); e["usage"] = usage
+            raw = json.loads(res["raw_response"])
+            content = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            if FORCED_SUFFIX or CASCADE5:
+                out = parse_generation_json(content)
+            else:
+                out = None
+                try:
+                    m = re.search(r"\{.*\}", content, re.S)
+                    out = json.loads(m.group(0)) if m else None
+                except json.JSONDecodeError:
+                    # prose braces / trailing commas: last well-formed balanced object
+                    cand = None; depth = start = 0
+                    for i, ch in enumerate(content):
+                        if ch == '{':
+                            if depth == 0: start = i
+                            depth += 1
+                        elif ch == '}':
+                            depth -= 1
+                            if depth == 0 and start is not None: cand = content[start:i+1]
+                    if cand:
+                        try: out = json.loads(cand)
+                        except json.JSONDecodeError: out = None
+            if out is None and (FORCED_SUFFIX or CASCADE5) and total < FORCED_MAX_USD:
+                # CASCADE-5 bounded no-JSON retry (max 2 generation
+                # attempts total, ONLY when no JSON object was
+                # parsed): tool-echo/truncation class. Cost-
+                # accounted; no retry loop for other failure
+                # classes. Truncated content still fails strict
+                # acceptance if the retry also yields no object.
+                out_r, content_r, total = no_json_retry_call(
+                    user, e, total)
+                if out_r is not None:
+                    out = out_r
+                elif content_r:
+                    content = content_r
+            if out is None:
+                if e.get("no_json_retry_error"):
+                    e.update({"status": "gap_transport_retry_failed",
+                              "content_head": content[:500],
+                              "content_tail": content[-500:]})
+                else:
+                    e.update({"status": "gap_no_json", "content_head": content[:500], "content_tail": content[-500:]})
+            else:
+                # Stage-tagged chain (semantics identical to the
+                # CASCADE-2 short-circuit order): stage1
+                # valid_summary/validate_output, stage2 length
+                # collapse, stage3 blind_gate.
+                problems = pre_gate_problems(out, rec, parent_ctx)
+                stage = "pre_gate"
+                bss_derived = None
+                _cascade_lane = bool(FORCED_SUFFIX or CASCADE3 or CASCADE4
+                                     or CASCADE5)
+                chronology_retried = False
+                if (problems and stage == "pre_gate" and _cascade_lane
+                        and any(str(p).startswith("stage1_chronology:")
+                                for p in problems)):
+                    # CASCADE-8 bounded grounding retry (<=2 attempts total):
+                    # one feedback generation with the GROUNDING CORRECTION
+                    # block listing the flagged dates + nearest source date,
+                    # then the full chain re-runs on the new candidate. A
+                    # still-failing retry flows to persist_rejected as a gap
+                    # (no partial write, record text left untouched).
+                    out_r, content_r, total = grounding_retry_call(
+                        user, rec, parent_ctx, problems, [], e, total)
+                    chronology_retried = True
+                    e.setdefault("chronology_retry", {})["trigger"] = \
+                        "stage1_chronology"
+                    if out_r is not None:
+                        out = out_r
+                        problems = pre_gate_problems(out, rec, parent_ctx)
+                        stage = "pre_gate"
+                    elif content_r:
+                        content = content_r
+                if not problems and FORCED_SUFFIX:
+                    # CASCADE-8 semantic chronology audit net (the Missouri
+                    # ordering/attribution class the deterministic gate cannot
+                    # see). Blocking ONLY when a violation quotes the
+                    # conflicting source verbatim and the dossier quote is
+                    # verbatim in the prose; anything else is logged on the
+                    # manifest entry and never blocks a write.
+                    audit_info = {}
+
+                    def _aacc(_c, _e=e):
+                        nonlocal total
+                        total += _c
+                        _e["chronology_audit_cost_usd"] = str(
+                            Decimal(_e.get("chronology_audit_cost_usd", "0"))
+                            + _c)
+                    violations = chronology_audit_violations(
+                        out, rec, _aacc, audit_info)
+                    e["chronology_audit"] = audit_info
+                    if violations:
+                        e["chronology_audit_violations"] = violations
+                    blocking = [v for v in violations if v.get("blocking")]
+                    if blocking:
+                        if not chronology_retried:
+                            out_r, content_r, total = grounding_retry_call(
+                                user, rec, parent_ctx, [], blocking, e, total)
+                            chronology_retried = True
+                            e.setdefault("chronology_retry", {})["trigger"] = \
+                                "chronology_audit"
+                            if out_r is not None:
+                                out = out_r
+                                problems = pre_gate_problems(
+                                    out, rec, parent_ctx)
+                                stage = "pre_gate"
+                            elif content_r:
+                                content = content_r
+                        else:
+                            # retry budget spent: a blocking audit finding
+                            # after the deterministic retry is a gap, never a
+                            # write of an ungrounded chronology.
+                            problems = [
+                                f"stage1_chronology_audit:{v.get('kind')}: "
+                                f"dossier quote '{v.get('quote')}' vs source "
+                                f"quote '{v.get('source_quote')}'"
+                                for v in blocking]
+                            stage = "chronology_audit"
+                if FORCED_SUFFIX and not problems:
+                    # CASCADE-6: re-derive blindSourceSummaries
+                    # from the CURRENT post-screen sources and
+                    # gate it together with the dossier. Derive
+                    # failure = reject (never write stale mirrors).
+                    def _dacc(_c, _e=e):
+                        nonlocal total
+                        total += _c
+                        _e["blind_source_derive_cost_usd"] = str(
+                            Decimal(_e.get("blind_source_derive_cost_usd", "0")) + _c)
+                    bss_derived, bss_info = derive_blind_source_summaries(rec, _dacc)
+                    e["blind_source_derive"] = bss_info
+                    if bss_derived is None:
+                        problems = [f"stage_blind_source_derive:{bss_info.get('status')}"]
+                        stage = "blind_source_derive"
+                    else:
+                        out = dict(out)
+                        out["blindSourceSummaries"] = bss_derived
+                if not problems:
+                    problems = blind_gate(out, kind, rec,
+                                          countries, admin1)
+                    stage = "blind_gate"
+                if FORCED_SUFFIX and not problems:
+                    # check_blind banned-vocab scan over the full
+                    # blind surface (incl. blindSourceSummaries):
+                    # a hit routes to the SAME one-attempt leak
+                    # repair lane below (stage blind_gate), whose
+                    # re-gate re-runs this scan (check_blind_problems).
+                    problems = check_blind_problems(out, kind, rec_id)
+                    if problems:
+                        stage = "blind_gate"
+                remediated = None  # leak-lane remediation marker only
+                vis_anon_remediated = None  # distinct marker (review fix)
+                if problems and stage == "pre_gate" and CASCADE5 and _is_vis_anon_only(problems):
+                    # VIS_ANON-only deanon lane (CASCADE-5): model
+                    # rewrite via fix_record_deanon, then re-run the
+                    # FULL chain. Mixed problems never route here.
+                    def _vacc(_c, _e=e):
+                        nonlocal total
+                        total += _c
+                        _e["vis_anon_repair_cost_usd"] = str(
+                            Decimal(_e.get("vis_anon_repair_cost_usd", "0"))
+                            + _c)
+                    fixed_v, info_v = vis_anon_repair(
+                        out, kind, rec, countries, _vacc)
+                    e["vis_anon_repair"] = info_v
+                    if fixed_v is not None:
+                        problems2 = pre_gate_problems(fixed_v, rec, parent_ctx)
+                        if not problems2:
+                            problems2 = blind_gate(
+                                fixed_v, kind, rec, countries, admin1)
+                        if not problems2:
+                            problems2 = check_blind_problems(
+                                fixed_v, kind, rec_id)
+                        if not problems2:
+                            vis_anon_remediated = fixed_v
+                            problems = []
+                            out = fixed_v
+                        else:
+                            problems = problems2
+                            stage = "vis_anon_post_repair"
+                    else:
+                        stage = "vis_anon_repair_failed"
+                if problems and stage == "blind_gate" and (FORCED_SUFFIX or CASCADE3 or CASCADE4 or CASCADE5):
+                    # Gate-only failure: one existing-lane leak
+                    # repair pass over the leaking blind fields,
+                    # then re-run the FULL chain + gate. True
+                    # leaks still reject if remediation fails.
+                    def _acc(_c, _e=e):
+                        nonlocal total
+                        total += _c
+                        _e["leak_repair_cost_usd"] = str(
+                            Decimal(_e.get("leak_repair_cost_usd", "0"))
+                            + _c)
+                    fixed, info = gate_only_leak_repair(
+                        out, kind, rec, countries, admin1, _acc)
+                    e["leak_repair"] = info
+                    if fixed is not None:
+                        problems2 = pre_gate_problems(fixed, rec, parent_ctx)
+                        if not problems2:
+                            problems2 = blind_gate(
+                                fixed, kind, rec, countries, admin1)
+                        if not problems2:
+                            problems2 = check_blind_problems(
+                                fixed, kind, rec_id)
+                        if not problems2:
+                            remediated = fixed
+                            problems = []
+                            out = fixed
+                        else:
+                            problems = problems2
+                            stage = "blind_gate_post_repair"
+                    else:
+                        stage = "blind_gate_repair_failed"
+                if problems:
+                    # Persist the generated blind fields + failing
+                    # stage/problems (additive; written-record
+                    # consumers unaffected). CASCADE-2 discarded
+                    # this text.
+                    persist_rejected(e, out, stage, problems)
+                else:
+                    apply_write(kind, rec_id, out)
+                    # refresh local snapshot for subsequent blind gates
+                    _snap_fields = FIELDS + (("blindSourceSummaries",) if FORCED_SUFFIX else ())
+                    if kind == "country":
+                        countries[rec_id].update({k: out.get(k) for k in _snap_fields if out.get(k) is not None})
+                    else:
+                        admin1[rec_id].update({k: out.get(k) for k in _snap_fields if out.get(k) is not None})
+                    e.update({"status": "written",
+                              "after_chars": {k: len(str(out.get(k) or "")) for k in FIELDS},
+                              "changes": f"regenerated {sum(1 for k in FIELDS if out.get(k))} fields"})
+                    if FORCED_SUFFIX:
+                        e["blind_source_summaries_n"] = len(out.get("blindSourceSummaries") or [])
+                        e["blind_source_summaries_claims"] = len(_blind_source_claims(rec))
+                    if remediated is not None:
+                        e["leak_repair_remediated"] = True
+                    if vis_anon_remediated is not None:
+                        e["vis_anon_repair_remediated"] = True
+    except Exception as ex:
+        e.update({"status": f"gap_transport: {type(ex).__name__}: {ex}"})
+    return e, total
+
+
 def main():
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     LOCK.write_text(str(__import__("os").getpid()))
@@ -1119,201 +1646,8 @@ def main():
                                   f"at spend {total}")
                 print(stopped_at_cap, flush=True)
                 break
-            rec = countries.get(rec_id) if kind == "country" else admin1.get(rec_id)
-            if rec is None:
-                e = {"kind": kind, "rec_id": rec_id, "status": "gap_record_missing"}
-                fh.write(json.dumps(e) + "\n"); fh.flush(); continue
-            before = {k: len(str(rec.get(k) or "")) for k in FIELDS}
-            before_fields = {k: rec.get(k) for k in FIELDS}
-            parent_summ = ""
-            if kind == "admin1":
-                parent_summ = str((countries.get(rec.get("iso3")) or {}).get("summary") or "")
-            user = CR.build_user(rec, parent_summ)
-            e = {"kind": kind, "rec_id": rec_id, "name": rec.get("name"),
-                 "sweep_verdict": entry_sweep.get("verdict"),
-                 "sweep_confidence": (entry_sweep.get("parsed") or {}).get("confidence"),
-                 "before_chars": before, "before_fields": before_fields}
-            try:
-                # CASCADE-3+ uses the raised-token cascade call (24,000);
-                # CASCADE-2/base lanes keep call_v4 (16,000) unchanged.
-                res = (PM.call_v4_cascade("mimo", CR.SYSTEM, user)
-                       if (FORCED_SUFFIX or CASCADE3 or CASCADE4 or CASCADE5) else PM.call_v4("mimo", CR.SYSTEM, user))
-                usage = res.get("usage") or {}
-                cost = usage.get("cost_usd")
-                if cost is None:
-                    e.update({"status": "gap_unknown_charge", "usage": usage})
-                else:
-                    total += Decimal(str(cost)); e["cost_usd"] = str(cost); e["usage"] = usage
-                    raw = json.loads(res["raw_response"])
-                    content = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-                    if FORCED_SUFFIX or CASCADE5:
-                        out = parse_generation_json(content)
-                    else:
-                        out = None
-                        try:
-                            m = re.search(r"\{.*\}", content, re.S)
-                            out = json.loads(m.group(0)) if m else None
-                        except json.JSONDecodeError:
-                            # prose braces / trailing commas: last well-formed balanced object
-                            cand = None; depth = start = 0
-                            for i, ch in enumerate(content):
-                                if ch == '{':
-                                    if depth == 0: start = i
-                                    depth += 1
-                                elif ch == '}':
-                                    depth -= 1
-                                    if depth == 0 and start is not None: cand = content[start:i+1]
-                            if cand:
-                                try: out = json.loads(cand)
-                                except json.JSONDecodeError: out = None
-                    if out is None and (FORCED_SUFFIX or CASCADE5) and total < FORCED_MAX_USD:
-                        # CASCADE-5 bounded no-JSON retry (max 2 generation
-                        # attempts total, ONLY when no JSON object was
-                        # parsed): tool-echo/truncation class. Cost-
-                        # accounted; no retry loop for other failure
-                        # classes. Truncated content still fails strict
-                        # acceptance if the retry also yields no object.
-                        out_r, content_r, total = no_json_retry_call(
-                            user, e, total)
-                        if out_r is not None:
-                            out = out_r
-                        elif content_r:
-                            content = content_r
-                    if out is None:
-                        if e.get("no_json_retry_error"):
-                            e.update({"status": "gap_transport_retry_failed",
-                                      "content_head": content[:500],
-                                      "content_tail": content[-500:]})
-                        else:
-                            e.update({"status": "gap_no_json", "content_head": content[:500], "content_tail": content[-500:]})
-                    else:
-                        # Stage-tagged chain (semantics identical to the
-                        # CASCADE-2 short-circuit order): stage1
-                        # valid_summary/validate_output, stage2 length
-                        # collapse, stage3 blind_gate.
-                        problems = pre_gate_problems(out, rec)
-                        stage = "pre_gate"
-                        bss_derived = None
-                        if FORCED_SUFFIX and not problems:
-                            # CASCADE-6: re-derive blindSourceSummaries
-                            # from the CURRENT post-screen sources and
-                            # gate it together with the dossier. Derive
-                            # failure = reject (never write stale mirrors).
-                            def _dacc(_c, _e=e):
-                                nonlocal total
-                                total += _c
-                                _e["blind_source_derive_cost_usd"] = str(
-                                    Decimal(_e.get("blind_source_derive_cost_usd", "0")) + _c)
-                            bss_derived, bss_info = derive_blind_source_summaries(rec, _dacc)
-                            e["blind_source_derive"] = bss_info
-                            if bss_derived is None:
-                                problems = [f"stage_blind_source_derive:{bss_info.get('status')}"]
-                                stage = "blind_source_derive"
-                            else:
-                                out = dict(out)
-                                out["blindSourceSummaries"] = bss_derived
-                        if not problems:
-                            problems = blind_gate(out, kind, rec,
-                                                  countries, admin1)
-                            stage = "blind_gate"
-                        if FORCED_SUFFIX and not problems:
-                            # check_blind banned-vocab scan over the full
-                            # blind surface (incl. blindSourceSummaries):
-                            # a hit routes to the SAME one-attempt leak
-                            # repair lane below (stage blind_gate), whose
-                            # re-gate re-runs this scan (check_blind_problems).
-                            problems = check_blind_problems(out, kind, rec_id)
-                            if problems:
-                                stage = "blind_gate"
-                        remediated = None  # leak-lane remediation marker only
-                        vis_anon_remediated = None  # distinct marker (review fix)
-                        if problems and stage == "pre_gate" and CASCADE5 and _is_vis_anon_only(problems):
-                            # VIS_ANON-only deanon lane (CASCADE-5): model
-                            # rewrite via fix_record_deanon, then re-run the
-                            # FULL chain. Mixed problems never route here.
-                            def _vacc(_c, _e=e):
-                                nonlocal total
-                                total += _c
-                                _e["vis_anon_repair_cost_usd"] = str(
-                                    Decimal(_e.get("vis_anon_repair_cost_usd", "0"))
-                                    + _c)
-                            fixed_v, info_v = vis_anon_repair(
-                                out, kind, rec, countries, _vacc)
-                            e["vis_anon_repair"] = info_v
-                            if fixed_v is not None:
-                                problems2 = pre_gate_problems(fixed_v, rec)
-                                if not problems2:
-                                    problems2 = blind_gate(
-                                        fixed_v, kind, rec, countries, admin1)
-                                if not problems2:
-                                    problems2 = check_blind_problems(
-                                        fixed_v, kind, rec_id)
-                                if not problems2:
-                                    vis_anon_remediated = fixed_v
-                                    problems = []
-                                    out = fixed_v
-                                else:
-                                    problems = problems2
-                                    stage = "vis_anon_post_repair"
-                            else:
-                                stage = "vis_anon_repair_failed"
-                        if problems and stage == "blind_gate" and (FORCED_SUFFIX or CASCADE3 or CASCADE4 or CASCADE5):
-                            # Gate-only failure: one existing-lane leak
-                            # repair pass over the leaking blind fields,
-                            # then re-run the FULL chain + gate. True
-                            # leaks still reject if remediation fails.
-                            def _acc(_c, _e=e):
-                                nonlocal total
-                                total += _c
-                                _e["leak_repair_cost_usd"] = str(
-                                    Decimal(_e.get("leak_repair_cost_usd", "0"))
-                                    + _c)
-                            fixed, info = gate_only_leak_repair(
-                                out, kind, rec, countries, admin1, _acc)
-                            e["leak_repair"] = info
-                            if fixed is not None:
-                                problems2 = pre_gate_problems(fixed, rec)
-                                if not problems2:
-                                    problems2 = blind_gate(
-                                        fixed, kind, rec, countries, admin1)
-                                if not problems2:
-                                    problems2 = check_blind_problems(
-                                        fixed, kind, rec_id)
-                                if not problems2:
-                                    remediated = fixed
-                                    problems = []
-                                    out = fixed
-                                else:
-                                    problems = problems2
-                                    stage = "blind_gate_post_repair"
-                            else:
-                                stage = "blind_gate_repair_failed"
-                        if problems:
-                            # Persist the generated blind fields + failing
-                            # stage/problems (additive; written-record
-                            # consumers unaffected). CASCADE-2 discarded
-                            # this text.
-                            persist_rejected(e, out, stage, problems)
-                        else:
-                            apply_write(kind, rec_id, out)
-                            # refresh local snapshot for subsequent blind gates
-                            _snap_fields = FIELDS + (("blindSourceSummaries",) if FORCED_SUFFIX else ())
-                            if kind == "country":
-                                countries[rec_id].update({k: out.get(k) for k in _snap_fields if out.get(k) is not None})
-                            else:
-                                admin1[rec_id].update({k: out.get(k) for k in _snap_fields if out.get(k) is not None})
-                            e.update({"status": "written",
-                                      "after_chars": {k: len(str(out.get(k) or "")) for k in FIELDS},
-                                      "changes": f"regenerated {sum(1 for k in FIELDS if out.get(k))} fields"})
-                            if FORCED_SUFFIX:
-                                e["blind_source_summaries_n"] = len(out.get("blindSourceSummaries") or [])
-                                e["blind_source_summaries_claims"] = len(_blind_source_claims(rec))
-                            if remediated is not None:
-                                e["leak_repair_remediated"] = True
-                            if vis_anon_remediated is not None:
-                                e["vis_anon_repair_remediated"] = True
-            except Exception as ex:
-                e.update({"status": f"gap_transport: {type(ex).__name__}: {ex}"})
+            e, total = process_record(rec, kind, rec_id, entry_sweep,
+                                      countries, admin1, total)
             fh.write(json.dumps(e, ensure_ascii=False) + "\n"); fh.flush()
             if rec_id not in man_done:
                 manifest["records"].append(e); man_done.add(rec_id)

@@ -16,7 +16,7 @@ Writes data/consolidate_out/<sanitized>.json for review; apply with
 tools/apply_rework.py-style merge (see --apply).
 """
 from __future__ import annotations
-import argparse, json, os, re, sys, time, urllib.request
+import argparse, datetime as _dt, html, json, os, re, sys, time, urllib.request
 from pathlib import Path
 from build_data import MAX_SUMMARY_CHARS  # shared summary ceiling: never let
 # this lane's validation gate drift from tools/build_data.py and
@@ -128,6 +128,38 @@ RULES FOR THIS PASS (consolidation, not compression):
    snapshot ("as of <year> no penalty for X") as the present rule: if a later
    claim shows the law changed, present the current law and state the snapshot's
    years explicitly.
+   CHRONOLOGY GROUNDING (CASCADE-8, applies to EVERY field, visible AND blind):
+   - Every date and year must be the date THAT SOURCE states for that event.
+     If no source states a date for a claim, state the claim without a date, or
+     date it only as precisely as the source does: a source giving "in 2023"
+     never becomes "25 November 2024" here. Never add day or month precision
+     the source lacks.
+   - A source summary's leading parenthetical dateline — e.g. "NewsHour report
+     (29 August 2023): ...", "MaltaToday (15 April 2014): ...", "(DC 9 Dec
+     2014 ...)" — is the PUBLICATION DATE of the report, never the date of the
+     event it reports. Never turn a publication date into an event date; if the
+     source's only date is its report date, the event is dated no more precisely
+     than the source's own event wording allows.
+   - Relative dates may be resolved only with an explicit anchor in the SAME
+     source and with correct arithmetic ("announced on March 21 that he signed
+     the previous day" -> 20 March). Never compute a day the source does not
+     state or license.
+   - ORDERING AND CAUSALITY: never claim that an act caused an outcome ("so",
+     "therefore", "as a result", "meaning that") unless a source asserts it, and
+     never write a chronology whose alleged cause falls after its effect (a
+     preliminary-injunction denial cannot explain a statute already in force the
+     previous day — that is a causal inversion). Never move a procedural step
+     (e.g. "counsel said they would appeal") under a later decision: attach each
+     step to the decision it responds to and name that decision in the sentence.
+   - CONFLICTING DATES: when sources state different dates for the same event,
+     put each date with its source in outOfScopeNotes and do not assert a
+     conflicted date in the summary (state the event without the contested date,
+     or the better-attributed date with its attribution "according to
+     <source>"). Do not silently pick one date and do not invent a
+     reconciliation or ordering.
+   - Statute/instrument years in their proper names (e.g. "Equality Act 2010",
+     "Emergency Provisions Act of 1952") are names, not chronology claims; keep
+     them only when the source names the instrument that way.
 
 3. REGION SCOPE — a REGION (sub-national) summary contains ONLY what is
    specific to that region: its own laws, its own enforcement and incidents,
@@ -560,7 +592,10 @@ def build_user(rec, parent_summ=""):
     for i, s in enumerate(kept, 1):
         if isinstance(s, dict):
             claim = s.get("summary") or s.get("title") or ""
-            lines.append(f"  [{i}] ({s.get('url','')}) {claim}")
+            # CASCADE-8: show the structured publication date as a labelled
+            # field so the writer can tell a report dateline from an event date.
+            lines.append(f"  [{i}] ({s.get('url','')}; published "
+                         f"{s.get('published') or 'unknown'}) {claim}")
         elif isinstance(s, str):
             lines.append(f"  [{i}] {s}")
     return "\n".join(lines)
@@ -862,6 +897,420 @@ def validate_output(out, problems):
     return not problems
 
 
+# ---- CASCADE-8 chronology grounding gate (deterministic, general) ----------
+# A generated dossier may only state a full day-month-year date that some
+# retained source (or, for a sub-national record, the parent context) itself
+# states for that event. The support set is built from the same writer-visible
+# inventory as build_user (relevant_claims kept sources: url/published/title/
+# summary) plus the parent context; format tolerances normalize numeric dates,
+# URL date paths, `published` values, bare (month, day) fragments, date ranges,
+# day-only ordinals ("the 26th" in a month+year-bearing source sentence) and
+# relative-day idioms ("the next day", "Christmas Day", ...). Years are
+# advisory only (proper-noun statute years and decade plurals never flagged).
+# The gate never deletes a claim: it only rejects a date token the writer then
+# cites, reduces to the source's precision, or drops.
+_MONTH_NUM = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+              "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+_MONTH_FULL = {1: "January", 2: "February", 3: "March", 4: "April", 5: "May",
+               6: "June", 7: "July", 8: "August", 9: "September",
+               10: "October", 11: "November", 12: "December"}
+_MON_RE = (r"(?:January|February|March|April|May|June|July|August|September|"
+           r"October|November|December|Sept|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|"
+           r"Oct|Nov|Dec)")
+_YEAR_TOKEN = re.compile(r"(?<!\d)(1[89]\d\d|20[0-3]\d)(?!\d)")
+_DECADE_RE = re.compile(r"(?<!\d)(1[89]\d0|20[0-3]0)'?s\b", re.I)
+_DATE_DMY = re.compile(
+    r"(?<![\d/.])(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(" + _MON_RE +
+    r")\.?,?\s+(\d{4})(?!\d)", re.I)
+_DATE_MDY = re.compile(
+    r"\b(" + _MON_RE + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)",
+    re.I)
+_DATE_ISO = re.compile(r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)")
+_DATE_NUM = re.compile(r"(?<![\d/.])(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?!\d)")
+_URL_YMD = re.compile(r"/(\d{4})/(\d{1,2})/(\d{1,2})(?:/|$|[-_])")
+_URL_YMONTHD = re.compile(
+    r"/(\d{4})/(" + _MON_RE + r")/(\d{1,2})(?:/|$|[-_])", re.I)
+_URL_YYYYMMDD = re.compile(r"(?<!\d)(\d{4})(\d{2})(\d{2})(?!\d)")
+_FRAG_DMY = re.compile(
+    r"(?<![\d/.])(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(" + _MON_RE + r")\b",
+    re.I)
+_FRAG_MDY = re.compile(r"\b(" + _MON_RE + r")\.?\s+(\d{1,2})(?!\d)", re.I)
+_RANGE_MDY = re.compile(
+    r"\b(" + _MON_RE + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|to|and)\s*"
+    r"(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?", re.I)
+_RANGE_DMY = re.compile(
+    r"(?<![\d.])(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|to|and)\s*(\d{1,2})"
+    r"(?:st|nd|rd|th)?\s+(" + _MON_RE + r")\.?,?\s*(\d{4})?", re.I)
+_REL_NEXT = re.compile(
+    r"\b(?:the\s+next\s+day|the\s+following\s+day|the\s+day\s+after|"
+    r"a\s+day\s+later|next\s+day)\b", re.I)
+_REL_PREV = re.compile(
+    r"\b(?:the\s+previous\s+day|the\s+preceding\s+day|the\s+day\s+before|"
+    r"a\s+day\s+earlier|the\s+prior\s+day|previous\s+day)\b", re.I)
+_CHRISTMAS = re.compile(r"\bChristmas(?:\s+Day)?\b", re.I)
+_NEW_YEARS = re.compile(r"\bNew\s+Year'?s\s+Day\b", re.I)
+_ORDINAL_DAY = re.compile(r"\bthe\s+(\d{1,2})(?:st|nd|rd|th)\b", re.I)
+_CHRONO_FIELDS = ("summary", "tangentialFactors", "localsOnly",
+                  "outOfScopeNotes", "blindSummary", "blindTangential",
+                  "blindLocalsOnly", "blindOutOfScope")
+_PROPER_YEAR_CUE = re.compile(
+    r"^(?:Act|Acts|Law|Laws|Code|Constitution|Constitutional|Treaty|Treaties|"
+    r"Amendments?|Directive|Regulation|Regulations|Ordinance|Ordinances|Bill|"
+    r"Charter|Convention|Protocol|Statute|Article|Section|Decree|Order|"
+    r"Resolution|No\.?|N°|n°)$", re.I)
+_NON_PROPER_CAP = {
+    "the", "in", "on", "at", "since", "from", "by", "of", "and", "a",
+    "an", "this", "that", "its", "to", "for", "with", "as", "but",
+    "during", "after", "before", "between", "under", "until", "around",
+    "about", "over", "year", "years", "into", "through", "while", "when",
+    "where", "if", "or", "not", "no", "their", "his", "her", "it",
+    "they", "we", "he", "she", "also", "then", "than", "more", "most",
+    "some", "any", "all", "both",
+}
+
+
+def _chrono_norm_text(text):
+    t = html.unescape(str(text or ""))
+    t = re.sub(r"<[^>]+>", " ", t)
+    return (t.replace("\u2013", "-").replace("\u2014", "-")
+            .replace("\u2212", "-").replace("\u00a0", " "))
+
+
+def _valid_ymd(y, m, d):
+    try:
+        _dt.date(int(y), int(m), int(d))
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
+def _chrono_fmt(y, m, d):
+    return f"{int(d)} {_MONTH_FULL.get(int(m), str(m))} {int(y)}"
+
+
+def _chrono_month(token):
+    return _MONTH_NUM.get(str(token or "")[:3].lower())
+
+
+def _chrono_full_dates(text):
+    dates = set()
+    for m in _DATE_DMY.finditer(text):
+        mo = _chrono_month(m.group(2))
+        y, d = int(m.group(3)), int(m.group(1))
+        if mo and _valid_ymd(y, mo, d):
+            dates.add((y, mo, d))
+    for m in _DATE_MDY.finditer(text):
+        mo = _chrono_month(m.group(1))
+        y, d = int(m.group(3)), int(m.group(2))
+        if mo and _valid_ymd(y, mo, d):
+            dates.add((y, mo, d))
+    for m in _DATE_ISO.finditer(text):
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if _valid_ymd(y, mo, d):
+            dates.add((y, mo, d))
+    for m in _DATE_NUM.finditer(text):
+        # numeric dates are dd/mm/yyyy (design canonical) in prose and sources
+        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if _valid_ymd(y, mo, d):
+            dates.add((y, mo, d))
+    for m in _URL_YMD.finditer(text):
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if _valid_ymd(y, mo, d):
+            dates.add((y, mo, d))
+    for m in _URL_YMONTHD.finditer(text):
+        mo = _chrono_month(m.group(2))
+        y, d = int(m.group(1)), int(m.group(3))
+        if mo and _valid_ymd(y, mo, d):
+            dates.add((y, mo, d))
+    for m in _URL_YYYYMMDD.finditer(text):
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if 1800 <= y <= 2099 and _valid_ymd(y, mo, d):
+            dates.add((y, mo, d))
+    return dates
+
+
+def _chrono_bare_md(text):
+    frags = set()
+    for m in _FRAG_DMY.finditer(text):
+        mo = _chrono_month(m.group(2))
+        d = int(m.group(1))
+        if mo and 1 <= d <= 31:
+            frags.add((mo, d))
+    for m in _FRAG_MDY.finditer(text):
+        mo = _chrono_month(m.group(1))
+        d = int(m.group(2))
+        if mo and 1 <= d <= 31:
+            frags.add((mo, d))
+    return frags
+
+
+def _chrono_years(text):
+    return {int(y) for y in _YEAR_TOKEN.findall(text)}
+
+
+def _chrono_sentences(text):
+    return [s for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+
+
+def _chrono_derived_dates(text):
+    """Dates a source licenses without writing them as a full date:
+    relative-day idioms anchored to a date/fragment in the same source,
+    Christmas / New Year's Day, ranges, and day-only ordinals ("the 26th") in
+    a sentence naming a month and a year."""
+    derived = set()
+    full = _chrono_full_dates(text)
+    frags = _chrono_bare_md(text)
+    years = _chrono_years(text)
+    has_next = bool(_REL_NEXT.search(text))
+    has_prev = bool(_REL_PREV.search(text))
+    if has_next or has_prev:
+        base = {(mo, d) for (_y, mo, d) in full} | frags
+        for (mo, d) in base:
+            for y in years:
+                if not _valid_ymd(y, mo, d):
+                    continue
+                base_date = _dt.date(y, mo, d)
+                if has_next:
+                    nxt = base_date + _dt.timedelta(days=1)
+                    derived.add((nxt.year, nxt.month, nxt.day))
+                if has_prev:
+                    prv = base_date - _dt.timedelta(days=1)
+                    derived.add((prv.year, prv.month, prv.day))
+    if _CHRISTMAS.search(text):
+        for y in years:
+            derived.add((y, 12, 25))
+    if _NEW_YEARS.search(text):
+        for y in years:
+            derived.add((y, 1, 1))
+    # ranges: "February 27-28, 2023", "Dec. 6-7" (+ year in sentence),
+    # "27-28 February 2023"
+    sents = _chrono_sentences(text)
+    for rx, order in ((_RANGE_MDY, "mdy"), (_RANGE_DMY, "dmy")):
+        for m in rx.finditer(text):
+            if order == "mdy":
+                mo = _chrono_month(m.group(1))
+                a, b = int(m.group(2)), int(m.group(3))
+                yr = m.group(4)
+            else:
+                a, b = int(m.group(1)), int(m.group(2))
+                mo = _chrono_month(m.group(3))
+                yr = m.group(4)
+            if not mo or b < a or b - a > 31:
+                continue
+            ryears = {int(yr)} if yr else set()
+            if not ryears:
+                for sent in sents:
+                    if m.group(0) in sent:
+                        ryears = _chrono_years(sent)
+                        break
+                if not ryears:
+                    ryears = years
+            for y in ryears:
+                for d in range(a, b + 1):
+                    if _valid_ymd(y, mo, d):
+                        derived.add((y, mo, d))
+    # day-only ordinals: "published ... on the 26th" in a sentence that names
+    # the month and the year
+    for sent in sents:
+        ords = [int(x) for x in _ORDINAL_DAY.findall(sent)]
+        if not ords:
+            continue
+        mons = {_chrono_month(tok) for tok in re.findall(_MON_RE, sent, re.I)}
+        mons.discard(None)
+        syears = _chrono_years(sent)
+        if not (mons and syears):
+            continue
+        for od in ords:
+            for mo in mons:
+                for y in syears:
+                    if _valid_ymd(y, mo, od):
+                        derived.add((y, mo, od))
+    return derived
+
+
+def chronology_parent_context(parent_rec):
+    """Combined parent prose + source inventory text (the parent context the
+    chronology gate accepts for an ADM1 record: build_user's parent continuity
+    block plus the writer-visible parent inventory)."""
+    if not isinstance(parent_rec, dict):
+        return ""
+    parts = [str(parent_rec.get(k) or "")
+             for k in ("summary", "tangentialFactors", "localsOnly",
+                       "outOfScopeNotes")]
+    for s in (parent_rec.get("sources") or []):
+        if isinstance(s, dict):
+            parts += [str(s.get(f) or "")
+                      for f in ("url", "published", "title", "summary")]
+        else:
+            parts.append(str(s))
+    return "\n".join(p for p in parts if p)
+
+
+def _chronology_support(rec, parent_summ=""):
+    """Support set from the writer-visible retained inventory (+parent context):
+    returns (full_dates, explicit_dates, fragment_sources[(frag_set, year_set)],
+    years, texts). `explicit_dates` are the full dates sources state as written
+    (used for the actionable nearest-source-date hint)."""
+    texts = []
+    kept, _dropped = relevant_claims(rec or {})
+    for s in kept:
+        if isinstance(s, dict):
+            texts.append(" ".join(str(s.get(f) or "") for f in
+                                  ("url", "published", "title", "summary")))
+        else:
+            texts.append(str(s))
+    if isinstance(parent_summ, dict):
+        texts.append(chronology_parent_context(parent_summ))
+    elif parent_summ:
+        texts.append(str(parent_summ))
+    full, explicit, frag_sources, years = set(), set(), [], set()
+    for raw in texts:
+        t = _chrono_norm_text(raw)
+        if not t.strip():
+            continue
+        written = _chrono_full_dates(t)
+        explicit |= written
+        full |= written
+        full |= _chrono_derived_dates(t)
+        frag_sources.append((_chrono_bare_md(t), _chrono_years(t)))
+        years |= _chrono_years(t)
+    return full, explicit, frag_sources, years, texts
+
+
+def _chrono_supported(ymd, full, frag_sources):
+    if ymd in full:
+        return True
+    y, mo, d = ymd
+    for frags, years in frag_sources:
+        if (mo, d) in frags and (y in years or not years):
+            return True
+    return False
+
+
+def _chrono_nearest(ymd, full):
+    """Nearest supported source full date within 45 days, as (y, m, d) or None."""
+    try:
+        target = _dt.date(*ymd)
+    except ValueError:
+        return None
+    best, best_delta = None, None
+    for cand in full:
+        try:
+            delta = abs((_dt.date(*cand) - target).days)
+        except ValueError:
+            continue
+        if best_delta is None or delta < best_delta:
+            best, best_delta = cand, delta
+    if best is not None and best_delta is not None and best_delta <= 45:
+        return best
+    return None
+
+
+def _chrono_excerpt(sentence, limit=180):
+    s = re.sub(r"\s+", " ", str(sentence or "")).strip()
+    return s if len(s) <= limit else s[:limit - 1].rstrip() + "…"
+
+
+def chronology_grounding_problems(out, rec, parent_summ=""):
+    """Deterministic chronology-grounding gate (CASCADE-8).
+
+    Returns stage1_chronology problem strings for every full day-month-year
+    date in the visible AND blind dossier fields that has no support in the
+    retained source inventory (with the design's normalization tolerances) and
+    appends the nearest source date when one exists nearby. Years are NOT hard
+    problems here (see chronology_advisory_years); no claim is ever pruned or
+    rewritten by this gate."""
+    full, explicit, frag_sources, _years, _texts = _chronology_support(
+        rec, parent_summ)
+    problems, seen = [], set()
+    for field in _CHRONO_FIELDS:
+        text = _chrono_norm_text((out or {}).get(field))
+        if not text.strip():
+            continue
+        for sent in _chrono_sentences(text):
+            for ymd in sorted(_chrono_full_dates(sent)):
+                if _chrono_supported(ymd, full, frag_sources):
+                    continue
+                key = (field, ymd)
+                if key in seen:
+                    continue
+                seen.add(key)
+                msg = (f"stage1_chronology:{field}: unsupported date "
+                       f"'{_chrono_fmt(*ymd)}' ({_chrono_excerpt(sent)})")
+                near = _chrono_nearest(ymd, explicit or full)
+                if near is not None:
+                    msg += f"; nearest source date '{_chrono_fmt(*near)}'"
+                problems.append(msg)
+    return problems
+
+
+def _chrono_mask_dates(text):
+    """Replace full-date spans with equal-length spaces (index-stable) so the
+    advisory year scan sees only years not already part of a checked date."""
+    chars = list(text)
+    spans = []
+    for rx in (_DATE_DMY, _DATE_MDY, _DATE_ISO, _DATE_NUM):
+        spans += [(m.start(), m.end()) for m in rx.finditer(text)]
+    for start, end in spans:
+        for i in range(start, min(end, len(chars))):
+            chars[i] = " "
+    return "".join(chars)
+
+
+def _is_proper_noun_year(text, match):
+    """True iff the year at `match` belongs to a proper name (statute /
+    instrument / constitutional year, e.g. 'Equality Act 2010'), not a bare
+    event date claim. Statutory cue tokens are checked in the 3 tokens before
+    the year; otherwise the immediately preceding token must be a capitalized
+    proper noun (not the sentence's first word, not a stopword, not a month)."""
+    before = text[:match.start()]
+    seg = re.split(r"(?<=[.!?])\s+", before)[-1].strip()
+    if not seg:
+        return False
+    toks = re.findall(r"[A-Za-zÀ-ÿ0-9°’'\-\.]+", seg)
+    if not toks:
+        return False
+    if any(_PROPER_YEAR_CUE.match(t) for t in toks[-3:]):
+        return True
+    last = toks[-1]
+    return (len(toks) >= 2
+            and last != toks[0]
+            and len(last) >= 3
+            and last[:1].isupper()
+            and last.lower().strip(".") not in _NON_PROPER_CAP
+            and last[:3].lower() not in _MONTH_NUM)
+
+
+def chronology_advisory_years(out, rec, parent_summ=""):
+    """Advisory-only year report (CASCADE-8): event years in the visible/blind
+    fields with no year in the source inventory. Never a hard rejection:
+    proper-noun instrument years ('Equality Act 2010'), decade plurals ('the
+    mid-2010s') and years already part of a checked full date are never
+    reported. Intended for sweep analysis, not for blocking a generation."""
+    _full, _explicit, _frags, years, _texts = _chronology_support(
+        rec, parent_summ)
+    problems, seen = [], set()
+    for field in _CHRONO_FIELDS:
+        text = _chrono_norm_text((out or {}).get(field))
+        if not text.strip():
+            continue
+        scan = _DECADE_RE.sub(lambda m: " " * len(m.group(0)),
+                              _chrono_mask_dates(text))
+        for m in _YEAR_TOKEN.finditer(scan):
+            y = m.group(1)
+            if int(y) in years or (field, y) in seen:
+                continue
+            if _is_proper_noun_year(scan, m):
+                continue
+            seen.add((field, y))
+            a = max(0, m.start() - 60)
+            b = min(len(text), m.end() + 60)
+            problems.append(
+                f"chronology_year_advisory:{field}: year '{y}' unsupported by "
+                f"source inventory ({_chrono_excerpt(text[a:b], 140)})")
+    return problems
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--who", required=True, help="country:ISO or ISO/Region")
@@ -899,6 +1348,8 @@ def main():
             if k in out and not valid_summary(out[k]):
                 problems.append(f"{k} invalid")
         validate_output(out, problems)
+        problems += chronology_grounding_problems(
+            out, rec, chronology_parent_context(parent) if parent else "")
         if problems:
             # visible-vocabulary slips are mechanically repairable: map the
             # anonymisation vocab back to real names and re-check (the model
@@ -973,6 +1424,8 @@ def main():
             problems.append(f"{k} invalid")
     if not validate_output(out, problems):
         pass  # problems already collected
+    problems += chronology_grounding_problems(
+        out, rec, chronology_parent_context(parent) if parent else "")
     if problems:
         print("validation problems:", problems)
         sys.exit(1)
