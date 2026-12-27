@@ -10,10 +10,20 @@ data/link_review/) rescues it -- keep=true OR keep=false
 context_only with on_topic=true. A context_only verdict is a
 record-relative judgment ("on-topic, wrong jurisdiction for that
 one record"), never evidence the source is off-topic globally.
-On-topic=false and unverifiable (on_topic=null) verdicts never
-rescue. This mirrors the DEAD_SOURCE quarantine in
+On-topic=false and unverifiable (keep=null AND on_topic=null)
+verdicts never rescue. This mirrors the DEAD_SOURCE quarantine in
 tools/consolidate_record.py: flagged sources are dropped from writer
 inventories with a recorded reason, never silently rewritten.
+Unverifiable sources (CASCADE-7) are a special case: their summaries
+were never verified against the page, so they must also be excluded
+from blindSourceSummaries derivation (unverified summaries must not
+drive ratings) while remaining in the visible sources[] list as
+retained by their verdict. They are therefore NOT flagged by
+source_relevance_problems: that pre-gate guards the writer inventory,
+and relevant_claims drops unverifiable sources with an
+'unverifiable-quarantine' reason, so a record carrying one cannot
+regen around it -- the gate need not double-flag it. Every other
+zero-hit/no-rescue source is still flagged exactly as before.
 
 Known vocabulary false positives (Movilh-style Spanish diversity reporting,
 pronoun/gender-marker phrasing in some languages, truncated summaries)
@@ -110,6 +120,33 @@ def is_on_topic_verdict(verdict) -> bool:
     return is_keep_verdict(verdict)
 
 
+def is_unverifiable_verdict(verdict) -> bool:
+    """True iff the verdict is unverifiable: keep=null AND on_topic=null
+    (the distinct outcome in data/link_review/ for fetched-failed,
+    wrapper/binary, or truncated-empty pages; mirrors
+    tools/review_link.is_unverifiable_verdict)."""
+    return (isinstance(verdict, dict)
+            and verdict.get("keep") is None
+            and verdict.get("on_topic") is None
+            and "keep" in verdict and "on_topic" in verdict)
+
+
+def unverifiable_verdict_urls(verdicts) -> set:
+    """URLs whose link-review verdict is unverifiable (keep=null AND
+    on_topic=null). Such sources stay in visible sources[] but are
+    quarantined from blind derivation (see module docstring)."""
+    urls = set()
+    if not verdicts:
+        return urls
+    items = verdicts.items() if isinstance(verdicts, dict) \
+        else [(v.get("url") if isinstance(v, dict) else None, v)
+              for v in verdicts]
+    for url, verdict in items:
+        if url and is_unverifiable_verdict(verdict):
+            urls.add(str(url))
+    return urls
+
+
 def keep_verdict_urls(verdicts) -> set:
     """URLs with an authoritative RESCUE verdict: on_topic=true
     (keep=true OR keep=false context_only on_topic=true), plus legacy
@@ -151,13 +188,19 @@ def source_relevance_problems(rec_or_sources, verdicts=None) -> list:
 
     `verdicts=None` loads authoritative verdicts from data/link_review/
     (see load_link_review_verdicts); pass an explicit mapping/iterable to
-    override (tests, offline audits)."""
+    override (tests, offline audits). Unverifiable sources are NOT
+    flagged here: they are quarantined from the writer/blind
+    inventories by relevant_claims with an 'unverifiable-quarantine'
+    reason (they stay in visible sources[]), so flagging them here
+    would block every carrier record from ever regenerating."""
     if verdicts is None:
         verdicts = load_link_review_verdicts()
     rescue_urls = keep_verdict_urls(verdicts)
+    unverifiable_urls = unverifiable_verdict_urls(verdicts)
     return [f"source_relevance:{source_url(s)} zero-hit no on-topic verdict"
             for s in _sources_of(rec_or_sources)
-            if zero_hit_no_keep(s, rescue_urls)]
+            if zero_hit_no_keep(s, rescue_urls)
+            and source_url(s) not in unverifiable_urls]
 
 
 def flagged_sources(rec_or_sources, verdicts=None) -> list:
@@ -165,8 +208,10 @@ def flagged_sources(rec_or_sources, verdicts=None) -> list:
     if verdicts is None:
         verdicts = load_link_review_verdicts()
     rescue_urls = keep_verdict_urls(verdicts)
+    unverifiable_urls = unverifiable_verdict_urls(verdicts)
     return [s for s in _sources_of(rec_or_sources)
-            if zero_hit_no_keep(s, rescue_urls)]
+            if zero_hit_no_keep(s, rescue_urls)
+            and source_url(s) not in unverifiable_urls]
 
 
 _review_cache = {}

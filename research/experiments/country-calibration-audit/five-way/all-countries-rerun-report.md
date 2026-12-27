@@ -400,3 +400,7 @@ lowEndUncertain); no sources/prose/blind changes from sync. Cache
 v=20261130r → v=20261130s (3 refs). Deploy commit recorded in the
 accompanying commit; CI/Pages/live verification in
 `/tmp/wcape-forensics/deploy-results.json` (CASCADE-6 deploy addendum).
+
+## CASCADE-7 close-out (2026-12-27, deployed)
+
+Scope: evidence-quality remediation — 72 source-summary corrections across 70 records (36 URLs, exact-match full-text-verified), 1 restore (Central Luzon <- Philippines TIP), 74 dossiers regenerated (25 country + 49 adm1), 392 focals rerated (25 country + 367 adm1), seed 20261127. Spend: regen ~$0.2834 (incl. $0.0068 rejection repairs), rerate $9.6087 (country $0.6686 + adm1 $8.9401), review waves ~$0.073. Postconditions: both aggregates transport_failure=0, rerate_uncovered=[]; sync record-wise verification unexpected=0 (0 sources/prose/blind mutations); band crossings 35 (3 country: MCO/KAZ/SYR; 32 adm1). Deploy: build 233/3241, cache v=20261130s->t (3 refs), explicit-pathspec commit, CI validation + Pages success, live data byte-identical to local with all 392 focal scores matching the adopted aggregates (machine record `/tmp/wcape-forensics/cascade7-deploy-results.json`).

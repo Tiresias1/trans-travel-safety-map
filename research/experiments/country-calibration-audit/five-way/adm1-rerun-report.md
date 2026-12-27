@@ -5939,3 +5939,7 @@ Sync via the established CASCADE-5 mechanism + RERATE6 mode
 derived-only; no sources/prose/blind changes from sync. Cache
 v=20261130s. Deploy commit/CI/live verification:
 `/tmp/wcape-forensics/deploy-results.json`.
+
+## CASCADE-7 close-out (2026-12-27, deployed)
+
+367 adm1 focals rerated ($8.9401, transport_failure=0, rerate_uncovered=[]); 32 adm1 band crossings. Sync record-wise verification unexpected=0, derived-only elsewhere. Build 233 countries / 3241 adm1; cache v=20261130t (3 refs). Live data byte-identical to local; focal scores match adopted adm1 aggregate. Full close-out in `all-countries-rerun-report.md` CASCADE-7 section; machine record `/tmp/wcape-forensics/cascade7-deploy-results.json`.

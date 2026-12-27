@@ -153,11 +153,47 @@ class TestRelevanceGate(unittest.TestCase):
                   {"keep": False, "on_topic": False,
                    "context_only": True},
                   {"keep": True, "on_topic": False},
-                  {"keep": True, "on_topic": True, "context_only": True},
-                  {"keep": None, "on_topic": None}):
+                  {"keep": True, "on_topic": True, "context_only": True}):
             probs = SR.source_relevance_problems(
                 [MOVILH], verdicts={MOVILH["url"]: v})
             self.assertEqual(len(probs), 1, v)
+        # CASCADE-7: unverifiable (keep=null AND on_topic=null) does not
+        # rescue the source into the writer inventory, but is NOT a
+        # source_relevance_problem either: it is quarantined from
+        # writer/blind derivation by relevant_claims with an
+        # 'unverifiable-quarantine' reason, and stays in visible
+        # sources[] -- so carrier records can still pass the gate.
+        v_unver = {"keep": None, "on_topic": None}
+        self.assertEqual(SR.source_relevance_problems(
+            [MOVILH], verdicts={MOVILH["url"]: v_unver}), [])
+        self.assertEqual(SR.flagged_sources(
+            [MOVILH], verdicts={MOVILH["url"]: v_unver}), [])
+        self.assertTrue(SR.is_unverifiable_verdict(v_unver))
+        self.assertEqual(
+            SR.unverifiable_verdict_urls({MOVILH["url"]: v_unver}),
+            {MOVILH["url"]})
+        rec_unver = {"sources": [dict(MOVILH), dict(ON_TOPIC)]}
+        kept_u, dropped_u = CR.relevant_claims(
+            rec_unver, verdicts={MOVILH["url"]: v_unver})
+        self.assertEqual([s["url"] for s in kept_u], [ON_TOPIC["url"]])
+        self.assertTrue(any(
+            "unverifiable-quarantine" in r for _, r in dropped_u))
+        # visible sources[] retained (relevant_claims never mutates rec)
+        self.assertEqual([s["url"] for s in rec_unver["sources"]],
+                         [MOVILH["url"], ON_TOPIC["url"]])
+        # unverifiable with vocabulary hits is quarantined too
+        # (the verdict, not vocab, drives the quarantine)
+        kept_hit, dropped_hit = CR.relevant_claims(
+            {"sources": [dict(ON_TOPIC)]},
+            verdicts={ON_TOPIC["url"]: v_unver})
+        self.assertEqual(kept_hit, [])
+        self.assertTrue(any(
+            "unverifiable-quarantine" in r for _, r in dropped_hit))
+        # partial-null verdicts are NOT unverifiable per CASCADE-7
+        # definition (keep=null AND on_topic=null): one-null still flags
+        for v_partial in ({"keep": None, "on_topic": True},
+                          {"keep": True, "on_topic": None}):
+            self.assertFalse(SR.is_unverifiable_verdict(v_partial), v_partial)
         # off-topic quarantine also lands in relevant_claims.
         rec = {"sources": [dict(MOVILH)]}
         kept, dropped = CR.relevant_claims(
@@ -209,7 +245,9 @@ class TestPerLinkReviewTooling(unittest.TestCase):
             ON_TOPIC["url"], "model-x", 0.001)
         self.assertEqual(set(good), {"url", "keep", "on_topic",
                                      "context_only", "rewritten_summary",
-                                     "note", "model", "spend"})
+                                     "note", "model", "spend",
+                                     "text_truncated"})
+        self.assertIs(good["text_truncated"], False)
         with self.assertRaises(ValueError):  # keep without summary
             RL.validate_verdict(
                 {"keep": True, "on_topic": True, "context_only": False,
@@ -431,11 +469,13 @@ class TestCacheHardening(unittest.TestCase):
             [dict(MOVILH)],
             {u: {"keep": None, "on_topic": None}})
         self.assertEqual(drop, set())
-        # source_relevance: unverifiable does not rescue (stays
-        # quarantined until verified) but is not a KEEP either.
+        # source_relevance (CASCADE-7): unverifiable does not rescue
+        # into the writer inventory, but is not flagged as a relevance
+        # problem either -- relevant_claims quarantines it from
+        # writer/blind derivation while sources[] retains it.
         probs = SR.source_relevance_problems(
             [MOVILH], verdicts={u: {"keep": None, "on_topic": None}})
-        self.assertEqual(len(probs), 1)
+        self.assertEqual(probs, [])
         # KEEP rescue still works alongside the new verdict kind.
         self.assertEqual(SR.source_relevance_problems(
             [MOVILH],
@@ -628,9 +668,9 @@ class TestPdfAwareFetch(unittest.TestCase):
         p_html = RL.build_prompt("https://example.org/p.html", page_text=big,
                                  page_source="cache:x.txt")
         self.assertNotIn(big[:RL.MAX_PAGE_CHARS + 1], p_html)
-        # HTML cap unchanged
-        self.assertEqual(RL.MAX_PAGE_CHARS, 12000)
-        self.assertEqual(RL.MAX_PDF_PAGE_CHARS, 30_000)
+        # CASCADE-6 caps raised so typical articles/reports fit whole.
+        self.assertEqual(RL.MAX_PAGE_CHARS, 120_000)
+        self.assertEqual(RL.MAX_PDF_PAGE_CHARS, 150_000)
 
     def test_pymupdf_fallback_when_pdftotext_absent(self):
         # pdftotext unavailable -> pymupdf path is attempted (mocked

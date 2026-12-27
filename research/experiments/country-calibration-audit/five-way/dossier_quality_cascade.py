@@ -45,6 +45,14 @@ the extended blind gate then covers blindSourceSummaries (a
 composite leaking field for leak_repair_reblind) and check_blind's
 banned-vocab scan. Write is atomic with the 8 text fields + derived
 blindSourceSummaries (displaySummary dropped).
+CASCADE-7 (2026-12-26): the CASCADE-6 forced-inclusion lane generalized
+(parameterized suffix/file/date/manifests; no hard-coded unit lists).
+CASCADE7=1 takes precedence; reads research/cascade7-forced-inclusion.json,
+own run dir + manifests (dossier-quality-cascade[-adm1]-cascade7-20261226).
+Same gates/repair as CASCADE-6, plus the general unverifiable-source
+quarantine in blind derivation (consolidate_record.relevant_claims +
+_blind_source_claims here): keep=null AND on_topic=null sources stay in
+visible sources[] but never derive blindSourceSummaries.
 
 On pass, writes ONLY the eight text fields (+ drops displaySummary) to
 data/countries.json or data/admin1.json under the shared .apply.lock,
@@ -129,6 +137,30 @@ CASCADE5_MAX_USD = Decimal(os.environ.get("CASCADE5_MAX_USD", "10"))
 CASCADE6 = os.environ.get("CASCADE6") == "1"
 CASCADE6_MAX_USD = Decimal(os.environ.get("CASCADE6_MAX_USD", "10"))
 CASCADE6_FORCED = HERE / "research" / "cascade6-forced-inclusion.json"
+# CASCADE-7 (2026-12-26): generalized forced-inclusion lane (same
+# machinery as CASCADE-6: 24k call, blindSourceSummaries re-derivation
+# with the unverifiable-source quarantine, check_blind+blind_gate+
+# source-relevance gates, one-attempt leak repair). CASCADE7 takes
+# precedence over CASCADE6..2; scope is read from
+# research/cascade7-forced-inclusion.json at runtime (no hard-coded
+# unit lists). Own run dir + manifests
+# (dossier-quality-cascade[-adm1]-cascade7-20261226 /
+# dossier-quality-manifest[-adm1]-cascade7.json). The forced-lane
+# machinery below is parameterized by FORCED_SUFFIX / FORCED /
+# FORCED_MAX_USD; CASCADE-6 keeps its legacy names and behavior.
+CASCADE7 = os.environ.get("CASCADE7") == "1"
+CASCADE7_MAX_USD = Decimal(os.environ.get(
+    "CASCADE7_MAX_USD", os.environ.get("CASCADE6_MAX_USD", "10")))
+CASCADE7_FORCED = HERE / "research" / "cascade7-forced-inclusion.json"
+# Active forced-inclusion lane (None when neither CASCADE6 nor
+# CASCADE7 is set). FORCED mirrors the CASCADE6 name for the lane.
+FORCED_SUFFIX = ("cascade7" if CASCADE7 else
+                 "cascade6" if CASCADE6 else None)
+FORCED = CASCADE7_FORCED if CASCADE7 else CASCADE6_FORCED
+FORCED_MAX_USD = CASCADE7_MAX_USD if CASCADE7 else CASCADE6_MAX_USD
+# Legacy CASCADE6_* aliases keep referring to the CASCADE-6 lane even
+# under CASCADE7 (tests/imports), so they are NOT rebound to FORCED.
+CASCADE6_FORCED = CASCADE6_FORCED
 CASCADE4_RUN_ID = ("dossier-quality-cascade-adm1-cascade4-20261130" if _ADM1
                    else "dossier-quality-cascade-cascade4-20261130")
 CASCADE4_RESULTS = HERE / "runs" / CASCADE4_RUN_ID / "results.jsonl"
@@ -145,11 +177,13 @@ _CASCADE5_PROBLEM_CLASSES = (
 )
 _CASCADE5_BLIND_STAGES = ("blind_gate", "blind_gate_repair_failed",
                           "blind_gate_post_repair")
+_RUN_DATES = {"cascade6": "20261225", "cascade7": "20261226"}
 def _run_id(suffix):
-    _date = "20261225" if suffix == "cascade6" else "20261130"
+    _date = _RUN_DATES.get(suffix, "20261130")
     return (f"dossier-quality-cascade-adm1-{suffix}-{_date}" if _ADM1
             else f"dossier-quality-cascade-{suffix}-{_date}")
-RUN_ID = (_run_id("cascade6") if CASCADE6 else
+RUN_ID = (_run_id("cascade7") if CASCADE7 else
+          _run_id("cascade6") if CASCADE6 else
           _run_id("cascade5") if CASCADE5 else
           _run_id("cascade4") if CASCADE4 else
           _run_id("cascade3") if CASCADE3 else
@@ -166,6 +200,7 @@ def _manifest_name(suffix):
     return (f"dossier-quality-manifest-adm1-{suffix}.json" if _ADM1
             else f"dossier-quality-manifest-{suffix}.json")
 MANIFEST = HERE / "research" / (
+    _manifest_name("cascade7") if CASCADE7 else
     _manifest_name("cascade6") if CASCADE6 else
     _manifest_name("cascade5") if CASCADE5 else
     _manifest_name("cascade4") if CASCADE4 else
@@ -417,21 +452,30 @@ def _blind_source_claims(rec):
     record's CURRENT sources, screened exactly like
     consolidate_record's derivation loop (DEAD_SOURCE drop +
     source-relevance quarantine for zero-hit sources with no
-    on_topic=true verdict). Returns claim strings '[i] summary[:400]'
+    on_topic=true verdict + unverifiable-source quarantine). Returns claim strings '[i] summary[:400]'
     in source order (i = index in the FULL sources list, matching
     consolidate_record's enumeration), capped at 400 chars per claim."""
     claims = []
     sources = rec.get("sources") or []
     keep_urls = set()
+    unverifiable_urls = set()
     if _SR is not None:
         try:
-            keep_urls = _SR.keep_verdict_urls(_SR.load_link_review_verdicts())
+            _verdicts = _SR.load_link_review_verdicts()
+            keep_urls = _SR.keep_verdict_urls(_verdicts)
+            unverifiable_urls = _SR.unverifiable_verdict_urls(_verdicts)
         except Exception:
             keep_urls = set()
+            unverifiable_urls = set()
     for i, s in enumerate(sources):
         if not isinstance(s, dict) or not (s.get("summary") or s.get("title")):
             continue
         if CR.DEAD_SOURCE.search(str(s.get("summary") or s.get("title"))):
+            continue
+        # CASCADE-7: unverifiable sources (summary never verified
+        # against the page) are quarantined from blind derivation;
+        # they stay in the visible sources[] list.
+        if _SR is not None and _SR.source_url(s) in unverifiable_urls:
             continue
         if _SR is not None and _SR.zero_hit_no_keep(s, keep_urls):
             continue
@@ -475,35 +519,50 @@ def derive_blind_source_summaries(rec, add_cost):
     merged = []
     for i in range(0, len(claims), 8):
         batch = claims[i:i + 8]
-        user = (f"{_BLIND_SOURCE_SUBSTITUTION}\n\nCLAIMS:\n"
-                + "\n".join(batch)
-                + '\n\nReturn ONLY JSON: {"claims": ["blind text for claim 0", ...]}'
-                + " — same length as the input list.")
-        try:
-            res = PM.call_v4_cascade("mimo", _BLIND_SOURCE_SYSTEM, user)
-        except Exception as ex:
-            info["status"] = f"transport_failure:{type(ex).__name__}"
-            info["reason"] = str(ex)[:300]
-            return None, info
-        usage = res.get("usage") or {}
-        if usage.get("cost_usd") is None:
-            info["status"] = "unknown_charge"
-            return None, info
-        add_cost(Decimal(str(usage["cost_usd"])))
-        try:
-            raw = json.loads(res["raw_response"])
-            content = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-            m = re.search(r"\{.*\}", content, re.S)
-            parsed = json.loads(m.group(0)) if m else None
-        except Exception:
-            parsed = None
-        nl = parsed.get("claims") if isinstance(parsed, dict) else None
-        if not (isinstance(nl, list) and len(nl) == len(batch)
-                and all(isinstance(x, str) and x.strip() for x in nl)):
+        # Bounded per-batch retry (general fix, 2026-12-26): a batch whose
+        # reply parses with a wrong count/shape gets ONE retry with an
+        # explicit expected-count reminder (both calls cost-accounted via
+        # the same add_cost, at the moment each returns, before any
+        # parsing can lose spend). Transport/unknown-charge still fail
+        # immediately. Acceptance is unchanged (strict same-count).
+        accepted = None
+        for attempt in (1, 2):
+            user = (f"{_BLIND_SOURCE_SUBSTITUTION}\n\nCLAIMS:\n"
+                    + "\n".join(batch)
+                    + '\n\nReturn ONLY JSON: {"claims": ["blind text for claim 0", ...]}'
+                    + f" — exactly {len(batch)} claim(s), same length as the input list, in the same order.")
+            if attempt == 2:
+                user += (f" Your previous reply did not contain exactly {len(batch)} "
+                         "non-empty claim strings. Return exactly that many.")
+            try:
+                res = PM.call_v4_cascade("mimo", _BLIND_SOURCE_SYSTEM, user)
+            except Exception as ex:
+                info["status"] = f"transport_failure:{type(ex).__name__}"
+                info["reason"] = str(ex)[:300]
+                return None, info
+            usage = res.get("usage") or {}
+            if usage.get("cost_usd") is None:
+                info["status"] = "unknown_charge"
+                return None, info
+            add_cost(Decimal(str(usage["cost_usd"])))
+            try:
+                raw = json.loads(res["raw_response"])
+                content = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                m = re.search(r"\{.*\}", content, re.S)
+                parsed = json.loads(m.group(0)) if m else None
+            except Exception:
+                parsed = None
+            nl = parsed.get("claims") if isinstance(parsed, dict) else None
+            if (isinstance(nl, list) and len(nl) == len(batch)
+                    and all(isinstance(x, str) and x.strip() for x in nl)):
+                accepted = [str(x) for x in nl]
+                break
+            info["count_mismatch_attempts"] = info.get("count_mismatch_attempts", 0) + 1
+        if accepted is None:
             info["status"] = "count_mismatch"
             info["batch"] = i // 8
             return None, info
-        merged += [str(x) for x in nl]
+        merged += accepted
     if len(merged) != len(claims):
         info["status"] = "count_mismatch"
         return None, info
@@ -889,22 +948,23 @@ def main():
         only = sys.argv[1] if len(sys.argv) > 1 else None
     if only:
         flagged = [r for r in flagged if r["rec_id"] == only]
-    if CASCADE6:
-        # Scope: explicit forced-inclusion key list (CASCADE-6
+    if FORCED_SUFFIX:
+        # Scope: explicit forced-inclusion key list (generalized
+        # forced lane: CASCADE-6 / CASCADE-7)
         # downstream regeneration). Records are synthesized from the
         # list itself (kind/name/verdict/reasons), filtered to this
         # mode's kind; sweep verdicts are advisory only here (most of
         # the set is sweep-OK -- stale prose/blind, not thin).
-        _forced_doc = json.loads(CASCADE6_FORCED.read_text(encoding="utf-8"))
+        _forced_doc = json.loads(FORCED.read_text(encoding="utf-8"))
         _forced = _forced_doc.get("entries") if isinstance(_forced_doc, dict) else _forced_doc
         _kind = "admin1" if ADM1 else "country"
         flagged = [{"kind": str(e.get("kind") or _kind),
                     "rec_id": e["rec_id"], "name": e.get("name"),
-                    "verdict": e.get("sweep_verdict") or "FORCED_CASCADE6",
+                    "verdict": e.get("sweep_verdict") or f"FORCED_{FORCED_SUFFIX.upper()}",
                     "parsed": {"forced_inclusion_reasons": e.get("reasons") or []}}
                    for e in _forced if str(e.get("kind") or _kind) == _kind]
         flagged.sort(key=lambda r: str(r.get("rec_id")))
-        print(f"cascade6 scope: forced={len(_forced)} flagged={len(flagged)}", flush=True)
+        print(f"{FORCED_SUFFIX} scope: forced={len(_forced)} flagged={len(flagged)}", flush=True)
     elif CASCADE5:
         # Scope: runtime-derived (cascade5_scope) latest-non-written
         # records in machinery-changed classes only; CASCADE-4 writes
@@ -1034,8 +1094,8 @@ def main():
             kind, rec_id = entry_sweep["kind"], entry_sweep["rec_id"]
             if rec_id in done:
                 continue
-            if CASCADE6 and total >= CASCADE6_MAX_USD:
-                stopped_at_cap = (f"CASCADE6_MAX_USD {CASCADE6_MAX_USD} reached "
+            if FORCED_SUFFIX and total >= FORCED_MAX_USD:
+                stopped_at_cap = (f"{FORCED_SUFFIX.upper()}_MAX_USD {FORCED_MAX_USD} reached "
                                   f"at spend {total}")
                 print(stopped_at_cap, flush=True)
                 break
@@ -1077,7 +1137,7 @@ def main():
                 # CASCADE-3+ uses the raised-token cascade call (24,000);
                 # CASCADE-2/base lanes keep call_v4 (16,000) unchanged.
                 res = (PM.call_v4_cascade("mimo", CR.SYSTEM, user)
-                       if (CASCADE6 or CASCADE3 or CASCADE4 or CASCADE5) else PM.call_v4("mimo", CR.SYSTEM, user))
+                       if (FORCED_SUFFIX or CASCADE3 or CASCADE4 or CASCADE5) else PM.call_v4("mimo", CR.SYSTEM, user))
                 usage = res.get("usage") or {}
                 cost = usage.get("cost_usd")
                 if cost is None:
@@ -1086,7 +1146,7 @@ def main():
                     total += Decimal(str(cost)); e["cost_usd"] = str(cost); e["usage"] = usage
                     raw = json.loads(res["raw_response"])
                     content = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-                    if CASCADE6 or CASCADE5:
+                    if FORCED_SUFFIX or CASCADE5:
                         out = parse_generation_json(content)
                     else:
                         out = None
@@ -1106,7 +1166,7 @@ def main():
                             if cand:
                                 try: out = json.loads(cand)
                                 except json.JSONDecodeError: out = None
-                    if out is None and (CASCADE6 or CASCADE5) and total < CASCADE6_MAX_USD:
+                    if out is None and (FORCED_SUFFIX or CASCADE5) and total < FORCED_MAX_USD:
                         # CASCADE-5 bounded no-JSON retry (max 2 generation
                         # attempts total, ONLY when no JSON object was
                         # parsed): tool-echo/truncation class. Cost-
@@ -1134,7 +1194,7 @@ def main():
                         problems = pre_gate_problems(out, rec)
                         stage = "pre_gate"
                         bss_derived = None
-                        if CASCADE6 and not problems:
+                        if FORCED_SUFFIX and not problems:
                             # CASCADE-6: re-derive blindSourceSummaries
                             # from the CURRENT post-screen sources and
                             # gate it together with the dossier. Derive
@@ -1156,7 +1216,7 @@ def main():
                             problems = blind_gate(out, kind, rec,
                                                   countries, admin1)
                             stage = "blind_gate"
-                        if CASCADE6 and not problems:
+                        if FORCED_SUFFIX and not problems:
                             # check_blind banned-vocab scan over the full
                             # blind surface (incl. blindSourceSummaries):
                             # a hit routes to the SAME one-attempt leak
@@ -1197,7 +1257,7 @@ def main():
                                     stage = "vis_anon_post_repair"
                             else:
                                 stage = "vis_anon_repair_failed"
-                        if problems and stage == "blind_gate" and (CASCADE6 or CASCADE3 or CASCADE4 or CASCADE5):
+                        if problems and stage == "blind_gate" and (FORCED_SUFFIX or CASCADE3 or CASCADE4 or CASCADE5):
                             # Gate-only failure: one existing-lane leak
                             # repair pass over the leaking blind fields,
                             # then re-run the FULL chain + gate. True
@@ -1237,7 +1297,7 @@ def main():
                         else:
                             apply_write(kind, rec_id, out)
                             # refresh local snapshot for subsequent blind gates
-                            _snap_fields = FIELDS + (("blindSourceSummaries",) if CASCADE6 else ())
+                            _snap_fields = FIELDS + (("blindSourceSummaries",) if FORCED_SUFFIX else ())
                             if kind == "country":
                                 countries[rec_id].update({k: out.get(k) for k in _snap_fields if out.get(k) is not None})
                             else:
@@ -1245,7 +1305,7 @@ def main():
                             e.update({"status": "written",
                                       "after_chars": {k: len(str(out.get(k) or "")) for k in FIELDS},
                                       "changes": f"regenerated {sum(1 for k in FIELDS if out.get(k))} fields"})
-                            if CASCADE6:
+                            if FORCED_SUFFIX:
                                 e["blind_source_summaries_n"] = len(out.get("blindSourceSummaries") or [])
                                 e["blind_source_summaries_claims"] = len(_blind_source_claims(rec))
                             if remediated is not None:
@@ -1259,27 +1319,27 @@ def main():
                 manifest["records"].append(e); man_done.add(rec_id)
                 MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
             print(f"  {kind}:{rec_id} {e.get('name')} -> {e['status']} cost={e.get('cost_usd')} total={total}", flush=True)
-    if CASCADE6:
-        manifest["cascade6_max_usd"] = str(CASCADE6_MAX_USD)
-        manifest["cascade6_total_usd"] = str(total)
-        manifest["cascade6_stopped"] = stopped_at_cap
+    if FORCED_SUFFIX:
+        manifest[f"{FORCED_SUFFIX}_max_usd"] = str(FORCED_MAX_USD)
+        manifest[f"{FORCED_SUFFIX}_total_usd"] = str(total)
+        manifest[f"{FORCED_SUFFIX}_stopped"] = stopped_at_cap
         MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    if CASCADE5 and not CASCADE6:
+    if CASCADE5 and not FORCED_SUFFIX:
         manifest["cascade5_max_usd"] = str(CASCADE5_MAX_USD)
         manifest["cascade5_total_usd"] = str(total)
         manifest["cascade5_stopped"] = stopped_at_cap
         MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    if CASCADE4 and not CASCADE5 and not CASCADE6:
+    if CASCADE4 and not CASCADE5 and not FORCED_SUFFIX:
         manifest["cascade4_max_usd"] = str(CASCADE4_MAX_USD)
         manifest["cascade4_total_usd"] = str(total)
         manifest["cascade4_stopped"] = stopped_at_cap
         MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    if CASCADE3 and not CASCADE4 and not CASCADE5 and not CASCADE6:
+    if CASCADE3 and not CASCADE4 and not CASCADE5 and not FORCED_SUFFIX:
         manifest["cascade3_max_usd"] = str(CASCADE3_MAX_USD)
         manifest["cascade3_total_usd"] = str(total)
         manifest["cascade3_stopped"] = stopped_at_cap
         MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    if CASCADE2 and not CASCADE3 and not CASCADE4 and not CASCADE5 and not CASCADE6:
+    if CASCADE2 and not CASCADE3 and not CASCADE4 and not CASCADE5 and not FORCED_SUFFIX:
         manifest["cascade2_max_usd"] = str(CASCADE2_MAX_USD)
         manifest["cascade2_total_usd"] = str(total)
         manifest["cascade2_stopped"] = stopped_at_cap

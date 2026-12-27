@@ -478,15 +478,21 @@ def dominant_division_applies(population_share, supplies_majority):
 def relevant_claims(rec, verdicts=None):
     """Writer inventory for one record: (kept_sources, dropped[(url, reason)]).
 
-    Drops, in order: DEAD_SOURCE summaries, GENERIC_TRAVEL summaries, and
-    zero-vocabulary-hit sources with no authoritative on_topic=true
-    verdict (tools/source_relevance.py; `verdicts` injects the verdict
+    Drops, in order: DEAD_SOURCE summaries, GENERIC_TRAVEL summaries,
+    unverifiable sources (keep=null AND on_topic=null: their summary was
+    never verified against the page, so it must not feed the writer or
+    blind derivation -- CASCADE-7 quarantine; the source itself stays
+    in the record's visible sources[]), and zero-vocabulary-hit sources
+    with no authoritative on_topic=true verdict
+    (tools/source_relevance.py; `verdicts` injects the verdict
     mapping for tests/audits, None loads data/link_review/). Bare-string
     sources are URLs: kept unless zero-hit-no-keep on the URL text alone
     (a bare URL has no summary to assert topicality with)."""
     if verdicts is None:
         verdicts = _SR.load_link_review_verdicts() if _SR_ZERO_HIT else {}
     keep_urls = _SR.keep_verdict_urls(verdicts) if _SR_ZERO_HIT else set()
+    unverifiable_urls = (_SR.unverifiable_verdict_urls(verdicts)
+                         if _SR_ZERO_HIT else set())
     out, dropped = [], []
     for s in (rec.get("sources") or []):
         if isinstance(s, dict):
@@ -497,6 +503,10 @@ def relevant_claims(rec, verdicts=None):
             if GENERIC_TRAVEL.search(claim) and not TRANS_KEEP.search(claim):
                 dropped.append((s.get("url", ""), claim[:60]))
                 continue
+            if _SR_ZERO_HIT and _SR.source_url(s) in unverifiable_urls:
+                dropped.append((s.get("url", ""),
+                                "unverifiable-quarantine: " + claim[:60]))
+                continue
             if _SR_ZERO_HIT and _SR_ZERO_HIT(s, keep_urls):
                 dropped.append((s.get("url", ""),
                                 "source-relevance: zero-hit no on-topic "
@@ -504,6 +514,9 @@ def relevant_claims(rec, verdicts=None):
                 continue
             out.append(s)
         else:
+            if _SR_ZERO_HIT and str(s) in unverifiable_urls:
+                dropped.append((str(s), "unverifiable-quarantine"))
+                continue
             if _SR_ZERO_HIT and _SR_ZERO_HIT(s, keep_urls):
                 dropped.append((str(s),
                                 "source-relevance: zero-hit no on-topic "
@@ -758,8 +771,13 @@ def _negation_governs(prefix):
     after_tokens = re.findall(r"[A-Za-z']+", after)
     if len(after_tokens) <= 2:
         return True  # (a) aux/adverb negation directly governing the verb
-    # Strip a leading <p> tag for the clause-initial subject test.
-    seg_stripped = re.sub(r"^<p>\s*", "", seg)
+    # Strip leading whitespace and a leading <p> tag for the clause-initial
+    # subject test: a mid-paragraph disclaimer sentence starts after the
+    # preceding sentence's "." with a space ("... unaffected. No local
+    # instrument narrows or displaces ..."), so the clause-initial
+    # "No/Nothing" is not at string position 0. Without stripping, those
+    # negated disclaimers were false-rejected as asserted displacement.
+    seg_stripped = re.sub(r"^<p>\s*", "", seg.strip())
     if re.match(r"(?:nothing|no|none)\b", seg_stripped, re.I):
         # Final safety review (P0-1): suppress only when the matched verb
         # is the FIRST displace-verb after the cue. An earlier displace
@@ -993,6 +1011,11 @@ def main():
                     continue
                 # quarantined relevance sources never derive one either
                 if _SR_ZERO_HIT and _SR_ZERO_HIT(s, _SR_KEEP_URLS(rec)):
+                    continue
+                # unverifiable sources (summary never verified) never
+                # derive one either (CASCADE-7 quarantine; the source
+                # stays in visible sources[])
+                if _SR_ZERO_HIT and _SR.source_url(s) in _SR.unverifiable_verdict_urls(_SR.load_link_review_verdicts()):
                     continue
                 claim_list.append(f"[{i}] {str(s.get('summary') or s.get('title'))[:400]}")
         if claim_list:

@@ -84,6 +84,26 @@ class TestNationalDisplaced(unittest.TestCase):
         self.assertEqual(_problems(
             "<p>The local layer does not supersede the national regime.</p>"), [])
 
+    def test_mid_paragraph_negated_disclaimers_pass(self):
+        # CASCADE-7 repair (general): a negated disclaimer sentence that
+        # is NOT paragraph-initial follows the previous sentence's '.'
+        # with a space, so the clause-initial No/Nothing is not at string
+        # position 0. _negation_governs must strip that leading space.
+        self.assertEqual(_problems(
+            "<p>Some fact is recorded. Nothing in the inventory qualifies, "
+            "narrows or displaces the national layer here, and the national "
+            "assessment applies in full.</p>"), [])
+        self.assertEqual(_problems(
+            "<p>That silence is a statement about the sources. No local "
+            "instrument narrows or displaces the national framework, so "
+            "expectations are set by the national framework.</p>"), [])
+        # ...while an assertive displacement later in the same paragraph
+        # still rejects (the fix does not weaken detection).
+        self.assertTrue(_problems(
+            "<p>Some fact is recorded. No local instrument narrows or "
+            "displaces the national framework, but local law displaces "
+            "the national layer.</p>"))
+
     def test_assertive_still_fails(self):
         self.assertTrue(_problems(
             "<p>Local statutes displace the national framework.</p>"))

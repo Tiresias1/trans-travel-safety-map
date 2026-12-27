@@ -25,6 +25,12 @@ jobs:
         run: python3 tools/test_source_relevance.py
       - name: Per-URL link-review applier tests (prune keep=false; retain keep/unverifiable)
         run: python3 tools/test_apply_link_review.py
+      - name: Evidence-quality regression tests (full-text caps, truncated-negative safety, wrapper safety, correction propagation/restore)
+        run: python3 tools/test_evidence_quality.py
+      - name: CASCADE-7 forced-lane + unverifiable-quarantine regression tests (generalized suffix/file/date/manifests; unverifiable excluded from blind, retained in sources[])
+        run: |
+          cd research/experiments/country-calibration-audit/five-way
+          OPENROUTER_KEY=dummy python3 -m pytest test_cascade3_gate.py test_cascade4_gate.py test_cascade5_gate.py test_cascade6_gate.py test_cascade7_gate.py test_cascade7_sync.py -q
       - name: Validate data + rebuild ranks/meta
         run: python3 tools/build_data.py
       - name: Check committed data is in sync with build output

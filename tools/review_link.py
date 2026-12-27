@@ -17,7 +17,17 @@ truncated into corrupt, unextractable bodies; HTML keeps the 30 s /
 empty page or raw binary (e.g. a truncated %PDF cache) is UNUSABLE,
 never evidence of off-topicness. PDFs are extracted with pdftotext
 (pymupdf fallback); extracted text fed to the model prompt is capped
-at ~30 KB. An unusable/missing cache triggers exactly one
+at 120000 chars (HTML) / 150000 chars (PDF) after boilerplate
+stripping, and `text_truncated` records whether the cap bound. A
+negative (on_topic=false) verdict from a truncated extract is never
+finalized off-topic: it becomes unverifiable (absence from a partial
+extract is not proof of off-topicness; a positive on_topic=true from
+partial text is fine). A Wayback HTML wrapper around a PDF, or any
+binary PDF with no extractable text, is likewise unverifiable — only
+genuine extracted text (pdf-text or a real HTML article) may yield a
+keep/on_topic verdict, and the actual PDF (direct, Wayback snapshot,
+or its raw `id_` variant) is fetched+extracted first. An
+unusable/missing cache triggers exactly one
 bounded live re-fetch (PDF-aware, above); if that is still unusable the verdict is
 `unverifiable` (keep=null, on_topic=null) — a distinct outcome that
 appliers must never prune as off-topic. The model call reuses the
@@ -57,8 +67,10 @@ ROOT = Path(__file__).resolve().parent.parent
 FETCHED = ROOT / "research" / "fetched"
 API = "https://openrouter.ai/api/v1/chat/completions"
 MODEL = os.environ.get("LANE_MODEL", "xiaomi/mimo-v2.6-flash")
-MAX_PAGE_CHARS = 12000
-MAX_PDF_PAGE_CHARS = 30_000
+MAX_PAGE_CHARS = 120_000
+MAX_PDF_PAGE_CHARS = 150_000
+TRUNCATED_NEGATIVE_NOTE = (
+    "truncated extract; off-topic not established from partial text")
 MAX_EXTRACTED_TEXT_CHARS = MAX_PDF_PAGE_CHARS
 MAX_FETCH_BYTES = 400_000
 MAX_PDF_FETCH_BYTES = 15_000_000
@@ -115,8 +127,11 @@ def cached_page_text(url: str, fetched_dir: Path = FETCHED):
     return raw.decode("utf-8", "replace"), source
 
 
-_TAG = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.I | re.S)
+_TAG = re.compile(
+    r"<(script|style|nav|header|footer|aside|form|noscript)[^>]*>.*?</\1>",
+    re.I | re.S)
 _ANY_TAG = re.compile(r"<[^>]+>")
+_ARTICLE_RE = re.compile(r"<(article|main)[^>]*>(.*?)</\1>", re.I | re.S)
 
 
 def _strip_html_text(text: str) -> str:
@@ -125,15 +140,33 @@ def _strip_html_text(text: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
 
 
+def extract_main_article_text(text: str) -> str:
+    """Boilerplate-stripped main-article text: the longest <article>/<main>
+    block when a substantive one exists, else the boilerplate-stripped
+    whole page. Keeps nav/header/footer/script chrome from crowding
+    the prompt cap and pushing real content out of it."""
+    whole = _strip_html_text(text)
+    best = ""
+    for m in _ARTICLE_RE.finditer(text or ""):
+        cand = _strip_html_text(m.group(0))
+        if len(cand) > len(best):
+            best = cand
+    if len(best) >= MIN_MEANINGFUL_CHARS:
+        return best
+    return whole
+
+
 def strip_html(raw: bytes) -> str:
     return _strip_html_text(raw.decode("utf-8", "replace"))
 
 
 def page_text_from_raw(raw) -> str:
-    """Prompt-ready text: HTML stripped, plain text whitespace-collapsed."""
+    """Prompt-ready text: HTML main-article extracted (boilerplate
+    stripped), plain text whitespace-collapsed."""
     text = raw.decode("utf-8", "replace") \
         if isinstance(raw, (bytes, bytearray)) else str(raw)
-    return _strip_html_text(text) if "<" in text else re.sub(r"\s+", " ", text).strip()
+    return extract_main_article_text(text) if "<" in text \
+        else re.sub(r"\s+", " ", text).strip()
 
 
 MIN_MEANINGFUL_CHARS = 200
@@ -298,6 +331,65 @@ def _fetch_headers():
     }
 
 
+def page_cap_for(url, page_source="") -> int:
+    """Prompt cap for this page: PDF text (extracted or .pdf URL) gets
+    the large PDF cap; HTML gets the large HTML cap."""
+    is_pdf_page = "pdf-text" in str(page_source or "").lower() \
+        or is_pdf_url(url)
+    return MAX_PDF_PAGE_CHARS if is_pdf_page else MAX_PAGE_CHARS
+
+
+def text_is_truncated(page_text, url, page_source="") -> bool:
+    """True iff the extracted text exceeded the prompt cap (the model
+    saw only a prefix). Absence from a truncated extract is never
+    proof of off-topicness (see review_link's negative safety)."""
+    return len(page_text or "") > page_cap_for(url, page_source)
+
+
+_WAYBACK_ARCHIVED_RE = re.compile(
+    r"^https?://web\.archive\.org/web/([^/]+)/(https?://.*)$", re.I | re.S)
+_WAYBACK_WRAPPER_MARKERS = (
+    "web.archive.org", "wayback machine", "has been saved on",
+    "archived on", "snapshot taken")
+
+
+def embedded_original_url(url):
+    """The pre-Wayback URL embedded in a web.archive.org/web/<ts>/<url>
+    snapshot URL, else None."""
+    m = _WAYBACK_ARCHIVED_RE.match(str(url or ""))
+    return m.group(2) if m else None
+
+
+def wayback_raw_snapshot_url(snap_url):
+    """Raw (id_) Wayback variant of a snapshot URL: serves the archived
+    bytes (e.g. the PDF itself) instead of the HTML wrapper page."""
+    m = _WAYBACK_ARCHIVED_RE.match(str(snap_url or ""))
+    if not m or m.group(1).endswith("id_"):
+        return None
+    return (str(snap_url)[:m.start(1)] + m.group(1) + "id_/"
+            + m.group(2))
+
+
+def is_pdf_wrapper_source(url, page_source="", page_text="") -> bool:
+    """True iff this evidence is a Wayback HTML wrapper around a PDF,
+    or a binary PDF with no extractable text — never genuine page text.
+    pdf-text sources (genuine extracted PDF text) are never wrappers.
+    A .pdf URL whose cache holds real extracted plain text (no Wayback
+    markers, no binary-pdf marker) is genuine text, not a wrapper."""
+    src = str(page_source or "").lower()
+    if "pdf-text" in src:
+        return False
+    if "binary-pdf" in src:
+        return True
+    original = embedded_original_url(url) or str(url or "")
+    if not (is_pdf_url(url) or is_pdf_url(original)):
+        return False
+    if "wayback" in src or "web.archive.org" in str(url or "").lower():
+        return True
+    low_text = str(page_text or "").lower()
+    return any(mk in low_text for mk in _WAYBACK_WRAPPER_MARKERS)
+
+
 def _bounded_fetch_once(url: str):
     """One bounded fetch attempt (see bounded_fetch)."""
     pdf_expected = is_pdf_url(url)
@@ -335,7 +427,8 @@ def _bounded_fetch_once(url: str):
         if extracted is not None:
             return extracted, f"fetched:http{status}:pdf-text"
         return raw.decode("utf-8", "replace"), f"fetched:http{status}:binary-pdf"
-    return strip_html(raw), f"fetched:http{status}"
+    return extract_main_article_text(raw.decode("utf-8", "replace")), \
+        f"fetched:http{status}"
 
 
 def _fetch_usable(text, status) -> bool:
@@ -374,11 +467,20 @@ def wayback_snapshot(url: str):
 def _bounded_fetch_wayback(url: str):
     """Bounded fetch of the archived snapshot; status is marked
     `wayback:<timestamp>:<fetch-status>` so the model/caller knows
-    the text is archived, not live."""
+    the text is archived, not live. For a PDF snapshot whose first
+    fetch yields wrapper/binary text, also try the raw `id_` variant
+    (the archived PDF bytes themselves) + extraction before giving up."""
     snap, ts = wayback_snapshot(url)
     if not snap:
         return None, "wayback:no-snapshot"
     text, status = _bounded_fetch_once(snap)
+    if (is_pdf_url(url) or is_pdf_url(snap)) \
+            and "pdf-text" not in status and _fetch_usable(text, status) is False:
+        raw_url = wayback_raw_snapshot_url(snap)
+        if raw_url:
+            raw_text, raw_status = _bounded_fetch_once(raw_url)
+            if "pdf-text" in raw_status or _fetch_usable(raw_text, raw_status):
+                return raw_text, f"wayback:{ts}:{raw_status}:pdf-raw"
     return text, f"wayback:{ts}:{status}"
 
 
@@ -408,11 +510,10 @@ def bounded_fetch(url: str):
 
 def build_prompt(url, title="", summary="", name="", iso3="",
                  record_summary="", page_text="", page_source=""):
-    # Extracted PDF text may be a whole report: cap it at ~30 KB so large
-    # reports do not overflow/overspend the per-link call, while HTML
-    # keeps the tighter historical cap.
-    is_pdf_page = "pdf" in str(page_source or "").lower() or is_pdf_url(url)
-    page_cap = MAX_PDF_PAGE_CHARS if is_pdf_page else MAX_PAGE_CHARS
+    # Full main-article / full extracted-PDF text up to the large caps
+    # (120k HTML / 150k PDF) so verdicts are not truncation artifacts;
+    # `text_truncated` in the verdict records when even that bound hit.
+    page_cap = page_cap_for(url, page_source)
     lines = [
         f"URL: {url}",
         f"Stored title: {title or '(none)'}",
@@ -431,7 +532,7 @@ _REQUIRED = {"keep": (bool, type(None)), "on_topic": (bool, type(None)),
              "rewritten_summary": (str, type(None)), "note": str}
 
 
-def validate_verdict(v, url, model, spend) -> dict:
+def validate_verdict(v, url, model, spend, text_truncated=False) -> dict:
     """Strict verdict schema check + normalization; raises ValueError.
     keep/on_topic are bool, or BOTH null for the distinct
     `unverifiable` verdict (poisoned/unusable cache; see
@@ -452,11 +553,15 @@ def validate_verdict(v, url, model, spend) -> dict:
         raise ValueError("keep=true requires a rewritten_summary")
     if v["context_only"] and v["keep"]:
         raise ValueError("context_only and keep are mutually exclusive")
+    if "text_truncated" in v and not isinstance(v["text_truncated"], bool):
+        raise ValueError("verdict key 'text_truncated' must be bool")
     return {"url": url,
             "keep": None if v["keep"] is None else bool(v["keep"]),
             "on_topic": None if v["on_topic"] is None else bool(v["on_topic"]),
             "context_only": bool(v["context_only"]),
             "rewritten_summary": v["rewritten_summary"],
+            "text_truncated": bool(v.get("text_truncated",
+                                          text_truncated)),
             "note": v["note"], "model": model, "spend": spend}
 
 
@@ -476,6 +581,7 @@ def make_unverifiable_verdict(url, model, page_source, reason):
             f"with a working route/cache before any keep/drop decision.")
     return {"url": url, "keep": None, "on_topic": None,
             "context_only": False, "rewritten_summary": None,
+            "text_truncated": False,
             "note": note, "model": model, "spend": None,
             "page_source": page_source,
             "cached": bool(page_source and page_source.startswith("cache:"))}
@@ -551,14 +657,57 @@ def review_link(url, title="", summary="", name="", iso3="",
             src = page_source or "cache-missing"
             return make_unverifiable_verdict(
                 url, model, src, f"cache {category}: {reason}; fetch disabled")
+    # WRAPPER/BINARY-ONLY safety: a Wayback HTML wrapper around a PDF
+    # (or any binary PDF with no extractable body) is never evidence.
+    # bounded_fetch already attempted the actual PDF (direct, Wayback
+    # snapshot, raw id_ variant) during the fetch route above; with
+    # fetch disabled / cache-only the wrapper is unverifiable outright.
+    # Only genuine extracted text may yield keep/on_topic (below).
+    if is_pdf_wrapper_source(url, page_source, page_text):
+        src = page_source or "cache-missing"
+        detail = ("wrapper/binary-pdf only: no extractable body text "
+                  f"(page_source={src}); actual-PDF fetch+extract "
+                  "attempted and yielded no text")
+        v = make_unverifiable_verdict(url, model, src, detail)
+        v["text_truncated"] = text_is_truncated(
+            page_text, url, page_source)
+        return v
+    truncated = text_is_truncated(page_text, url, page_source)
     user = build_prompt(url, title, summary, name, iso3, record_summary,
                         page_text or "", page_source or "")
     parsed, spend = (caller(SYSTEM, user, model) if caller
                      else (lambda t: (t[0], t[1]))(
                          call_model(SYSTEM, user, model)))
-    verdict = validate_verdict(parsed, url, model, spend)
+    verdict = validate_verdict(parsed, url, model, spend,
+                               text_truncated=truncated)
     verdict["page_source"] = page_source
     verdict["cached"] = bool(page_source and page_source.startswith("cache:"))
+    # NEGATIVE-VERDICT SAFETY: a negative call from a truncated extract
+    # is not established off-topicness (the relevant section may sit
+    # past the cap). Downgrade to unverifiable; the flag+note survive
+    # so the re-review wave can target it. Positive on_topic=true from
+    # partial text is kept as-is (presence in a prefix IS evidence).
+    if truncated and verdict.get("on_topic") is False:
+        v = make_unverifiable_verdict(
+            url, model, page_source,
+            TRUNCATED_NEGATIVE_NOTE
+            + f" (page_source={page_source}; "
+              f"{len(page_text or '')} chars extracted, cap "
+              f"{page_cap_for(url, page_source)}; model said "
+              f"keep={verdict.get('keep')}, on_topic="
+              f"{verdict.get('on_topic')})")
+        v["note"] = (f"Unverifiable: {TRUNCATED_NEGATIVE_NOTE}. "
+                      f"Model negative from partial text "
+                      f"(keep={verdict.get('keep')}, "
+                      f"on_topic={verdict.get('on_topic')}); "
+                      f"original note: {verdict.get('note') or ''}")
+        v["text_truncated"] = True
+        v["spend"] = spend
+        return v
+    if truncated:
+        verdict["note"] = (str(verdict.get("note") or "")
+                           + " [note: extract truncated at prompt cap; "
+                           "text_truncated=true]")
     return verdict
 
 

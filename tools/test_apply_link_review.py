@@ -28,8 +28,8 @@ VERDICTS = {
                 "context_only": False, "rewritten_summary": None,
                 "note": "off-topic"},
     KEEP: {"url": KEEP, "keep": True, "on_topic": True,
-           "context_only": False,
-           "rewritten_summary": "REWRITTEN (must NOT be applied)",
+           "context_only": False, "text_truncated": False,
+           "rewritten_summary": "Verified corrected stadium incident summary with accurate figures.",
            "note": "keep"},
     UNVER: {"url": UNVER, "keep": None, "on_topic": None,
             "context_only": False, "rewritten_summary": None,
@@ -68,13 +68,17 @@ class TestApplyRecord(unittest.TestCase):
         self.assertEqual([s["url"] for s in rec["sources"]], [KEEP])
         self.assertTrue(rec["needsIntake"])
 
-    def test_keep_true_retained_unchanged_no_rewrite(self):
+    def test_keep_true_retained_and_corrected(self):
+        # CASCADE-6 evidence-quality fix: a retained (keep=true) source
+        # whose rewritten_summary materially differs MUST be propagated
+        # (was: retained byte-identical, corrections lost).
         rec = make_rec()
         ALR.apply_record(rec, VERDICTS)
         kept = {s["url"]: s for s in rec["sources"]}
         self.assertIn(KEEP, kept)
         self.assertEqual(kept[KEEP]["summary"],
-                         "Original keep summary, accurate.")
+                         "Verified corrected stadium incident summary "
+                         "with accurate figures.")
 
     def test_unverifiable_left_in_place(self):
         rec = make_rec()
@@ -87,8 +91,12 @@ class TestApplyRecord(unittest.TestCase):
     def test_blind_mirror_lockstep_only_when_parallel(self):
         rec = make_rec(blind=["b-drop", "b-keep", "b-unver", "b-other"])
         ALR.apply_record(rec, VERDICTS)
+        # b-drop pruned; b-keep positionally re-derived from the corrected
+        # summary via neutralization (mock-free: harness.neutralize; no
+        # identity terms in the fixture text, so it survives verbatim).
         self.assertEqual(rec["blindSourceSummaries"],
-                         ["b-keep", "b-unver", "b-other"])
+                         ["Verified corrected stadium incident summary "
+                          "with accurate figures", "b-unver", "b-other"])
         self.assertEqual(len(rec["blindSourceSummaries"]),
                          len(rec["sources"]))
 
@@ -119,13 +127,15 @@ class TestApplyRecord(unittest.TestCase):
         # retained unchanged even though keep=false.
         v = dict(VERDICTS)
         v[KEEP] = {"url": KEEP, "keep": False, "on_topic": True,
-                   "context_only": True,
-                   "rewritten_summary": "REWRITTEN (must NOT)"}
+                   "context_only": True, "text_truncated": False,
+                   "rewritten_summary": "Verified context-only corrected summary."}
         rec = make_rec(sources=[{"url": KEEP, "summary": "s"},
                                 {"url": OTHER, "summary": "o"}])
         ALR.apply_record(rec, v)
         self.assertEqual([s["url"] for s in rec["sources"]], [KEEP, OTHER])
-        self.assertEqual(rec["sources"][0]["summary"], "s")
+        # retained on_topic=true: its verified rewritten_summary propagates.
+        self.assertEqual(rec["sources"][0]["summary"],
+                         "Verified context-only corrected summary.")
         e = ALR.record_entry("X", "country", rec, v)
         self.assertEqual(e["pruned_urls"], [])
         self.assertEqual(e["retained_context_only_urls"], [KEEP])
@@ -274,7 +284,8 @@ class TestScopeAndDryRun(unittest.TestCase):
             self.assertNotIn(DROP, urls)
             self.assertIn(KEEP, urls)
             self.assertEqual(out["AAA"]["blindSourceSummaries"],
-                             ["b", "c", "d"])
+                             ["Verified corrected stadium incident summary "
+                              "with accurate figures", "c", "d"])
 
     def test_load_verdicts_excludes_underscore(self):
         with tempfile.TemporaryDirectory() as td:
@@ -285,6 +296,104 @@ class TestScopeAndDryRun(unittest.TestCase):
                 {"url": "https://example.org/nope", "keep": True}))
             v = ALR.load_verdicts(d)
             self.assertEqual(set(v), {KEEP})
+
+
+class TestExactMatchPropagationRestore(unittest.TestCase):
+    """Correction PROPAGATION and RESTORE require EXACT normalized
+    URL equality (verdict URL == stored/baseline source URL).
+    Prefix matching remains only for PRUNING/classification
+    (find_verdict). Regression: a Switzerland-specific Rainbow Map
+    verdict must not stamp its text onto stored root-URL carriers."""
+    ROOT = "https://rainbowmap.ilga-europe.org/"
+    SPECIFIC = "https://rainbowmap.ilga-europe.org/countries/switzerland/"
+    SPECIFIC_RW = ("Switzerland-specific corrected summary: the "
+                   "2025 Rainbow Map assessment for Switzerland.")
+
+    def _vmap(self, **kw):
+        v = {"url": self.SPECIFIC, "keep": True, "on_topic": True,
+             "context_only": False, "text_truncated": False,
+             "rewritten_summary": self.SPECIFIC_RW}
+        v.update(kw)
+        return {self.SPECIFIC: v}
+
+    def test_exact_lookup_never_prefix_matches(self):
+        vm = self._vmap()
+        self.assertIs(ALR.find_verdict_exact(self.SPECIFIC, vm),
+                      vm[self.SPECIFIC])
+        self.assertIsNone(ALR.find_verdict_exact(self.ROOT, vm))
+        # fragment-only difference is still exact
+        self.assertIs(ALR.find_verdict_exact(self.SPECIFIC + "#frag", vm),
+                      vm[self.SPECIFIC])
+        # ...while find_verdict (pruning) still prefix-matches both ways
+        self.assertIs(ALR.find_verdict(self.ROOT, vm), vm[self.SPECIFIC])
+
+    def test_propagation_does_not_hit_root_url_carrier(self):
+        vm = self._vmap()
+        rec = make_rec(sources=[
+            {"url": self.ROOT, "title": "Rainbow Map",
+             "summary": "Generic root rainbow map summary."},
+            {"url": OTHER, "summary": "Unreviewed."}],
+            blind=["blind-root", "blind-other"])
+        self.assertEqual(ALR.pending_corrections(rec, vm), [])
+        ALR.apply_record(rec, vm)
+        by_url = {s["url"]: s for s in rec["sources"]}
+        self.assertEqual(by_url[self.ROOT]["summary"],
+                         "Generic root rainbow map summary.")
+        self.assertEqual(rec["blindSourceSummaries"],
+                         ["blind-root", "blind-other"])
+        e = ALR.record_entry("GBR", "country", rec, vm)
+        self.assertFalse(e["corrections_applied"])
+        self.assertEqual(e["corrections_applied_urls"], [])
+
+    def test_propagation_hits_exact_url_carrier(self):
+        vm = self._vmap()
+        rec = make_rec(sources=[
+            {"url": self.SPECIFIC, "title": "Rainbow Map Switzerland",
+             "summary": "Stale Switzerland rainbow summary."},
+            {"url": OTHER, "summary": "Unreviewed."}],
+            blind=["blind-che", "blind-other"])
+        self.assertEqual(len(ALR.pending_corrections(rec, vm)), 1)
+        ALR.apply_record(rec, vm)
+        self.assertEqual(rec["sources"][0]["summary"], self.SPECIFIC_RW)
+        self.assertEqual(len(rec["blindSourceSummaries"]), 2)
+        self.assertEqual(rec["blindSourceSummaries"][1], "blind-other")
+
+    def test_prefix_still_works_for_pruning(self):
+        # A longer specific off-topic verdict prefix-matches the stored
+        # root URL for PRUNING classification (existing behavior kept),
+        # even though it must never propagate a correction to it.
+        v = {"url": self.SPECIFIC, "keep": False, "on_topic": False,
+             "context_only": False}
+        rec = make_rec(sources=[
+            {"url": self.ROOT, "summary": "Root summary."},
+            {"url": OTHER, "summary": "Unreviewed."}])
+        ALR.apply_record(rec, {self.SPECIFIC: v})
+        self.assertEqual([s["url"] for s in rec["sources"]], [OTHER])
+
+    def test_restore_exact_only(self):
+        vm = self._vmap()
+        # Baseline carries only the ROOT URL: the longer specific
+        # verdict must NOT restore it (no prefix restore).
+        bc = {"AAA": {"name": "Testland", "iso3": "XXX", "sources": [
+            {"url": self.ROOT, "title": "Rainbow Map",
+             "summary": "Baseline root summary."}]}}
+        rec = make_rec(sources=[{"url": OTHER, "summary": "o"}],
+                       blind=["blind-other"])
+        self.assertEqual(ALR.restore_record(rec, vm, bc, {}), [])
+        self.assertEqual([s["url"] for s in rec["sources"]], [OTHER])
+        # Baseline carrier check is exact too.
+        self.assertFalse(ALR._baseline_carrier_has(bc, "AAA", self.SPECIFIC))
+        self.assertTrue(ALR._baseline_carrier_has(bc, "AAA", self.ROOT))
+        # Exact baseline URL restores, with verdict correction applied.
+        bc2 = {"CHE": {"name": "Switzerland", "iso3": "CHE", "sources": [
+            {"url": self.SPECIFIC, "title": "Rainbow Switzerland",
+             "summary": "Baseline stale Switzerland summary."}]}}
+        rec2 = make_rec(sources=[{"url": OTHER, "summary": "o"}],
+                        blind=["blind-other"])
+        restored = ALR.restore_record(rec2, vm, bc2, {})
+        self.assertEqual(restored, [self.SPECIFIC])
+        self.assertEqual(rec2["sources"][1]["summary"], self.SPECIFIC_RW)
+        self.assertEqual(len(rec2["blindSourceSummaries"]), 2)
 
 
 if __name__ == "__main__":

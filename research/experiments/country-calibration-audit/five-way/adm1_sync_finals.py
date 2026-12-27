@@ -10,6 +10,7 @@ scoreProvenance. Units not fully rerated keep their previous final
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import sys
@@ -22,19 +23,67 @@ sys.path.insert(0, str(HERE))
 import harness as H  # noqa: E402
 from build_data import band_label  # noqa: E402
 
-# RERATE3=1 selects the CASCADE-3 aggregate/source; RERATE4=1, RERATE5=1
-# and RERATE6=1 (takes precedence, in that order) select the CASCADE-4/5/6
-# aggregate/source; defaults unchanged.
+# RERATE3=1 selects the CASCADE-3 aggregate/source; RERATE4=1, RERATE5=1,
+# RERATE6=1 and RERATE7=1 (takes precedence, in that order) select the
+# CASCADE-4/5/6/7 aggregate/source; defaults unchanged.
 RERATE3 = os.environ.get("RERATE3") == "1"
 RERATE4 = os.environ.get("RERATE4") == "1"
 RERATE5 = os.environ.get("RERATE5") == "1"
 RERATE6 = os.environ.get("RERATE6") == "1"
+RERATE7 = os.environ.get("RERATE7") == "1"
 AGG = HERE / "analysis" / (
-    "dossier_quality_rerate_adm1_cascade6.json" if RERATE6
+    "dossier_quality_rerate_adm1_cascade7.json" if RERATE7
+    else "dossier_quality_rerate_adm1_cascade6.json" if RERATE6
     else "dossier_quality_rerate_adm1_cascade5.json" if RERATE5
     else "dossier_quality_rerate_adm1_cascade4.json" if RERATE4
     else "dossier_quality_rerate_adm1_cascade3.json" if RERATE3
     else "dossier_quality_rerate_adm1.json")
+# CASCADE-7 focal scope (no hard-coded unit lists): only focals from the
+# rerate focal file may have score/iterativeScore changed.
+FOCAL7 = Path(os.environ.get("FOCAL7_PATH", "/tmp/wcape-forensics/focal-cascade7.json"))
+# Record-wise verification (RERATE7): focals may change only their score,
+# iterativeScore, provenance/ratedAt and derived band; every other record
+# may change only derived fields (band/ranks/spread/low-end flags,
+# recomputed by tools/build_data.py). Any other diff -- sources, prose,
+# blind payloads, identity fields -- is unexpected and aborts pre-write.
+FOCAL_ALLOWED_FIELDS = {"score", "iterativeScore", "scoreProvenance", "ratedAt", "band"}
+DERIVED_FIELDS = {"rank", "worldRank", "countryRank", "unitsInCountry",
+                  "divisionSpread", "aggregationBlocked", "lowEndUncertain",
+                  "floorBound", "rawEstimate", "band"}
+
+
+def load_focal_ids(path, kind="admin1"):
+    path = Path(path)
+    if not path.exists():
+        raise SystemExit(f"RERATE7 requires focal file at {path}")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    return {f["rec_id"] for f in doc["focals"] if f.get("kind") == kind}
+
+
+def find_unexpected_changes(before, after, focal_ids):
+    unexpected = []
+    if set(before) != set(after):
+        unexpected.append(("<records>", "<key set>"))
+    for rec_id, rec_before in before.items():
+        rec_after = after.get(rec_id)
+        if rec_after is None:
+            continue
+        allowed = (FOCAL_ALLOWED_FIELDS | DERIVED_FIELDS if rec_id in focal_ids
+                   else DERIVED_FIELDS)
+        for field in set(rec_before) | set(rec_after):
+            if field in allowed:
+                continue
+            if rec_before.get(field) != rec_after.get(field):
+                unexpected.append((rec_id, field))
+    return unexpected
+
+
+def verify_recordwise(before, after, focal_ids):
+    unexpected = find_unexpected_changes(before, after, focal_ids)
+    if unexpected:
+        raise SystemExit(f"RERATE7 sync verification failed, unexpected={len(unexpected)}: "
+                         f"{unexpected[:20]}")
+    return {"unexpected": 0}
 AGG_APPEND = HERE / "analysis" / "dossier_quality_rerate_adm1_append.json"
 
 
@@ -45,13 +94,17 @@ def main() -> int:
     if AGG_APPEND.exists():
         doc = json.loads(AGG_APPEND.read_text(encoding="utf-8"))
         per_unit.update(doc.get("per_unit", {}))
+    focal_ids = load_focal_ids(FOCAL7, "admin1") if RERATE7 else None
     admin1 = H.load_admin1()
+    before = copy.deepcopy(admin1)
     synced, uncovered, missing = [], [], []
     for focal, pu in sorted(per_unit.items()):
         sid = pu.get("rec_id")
         rec = admin1.get(sid)
         if rec is None:
             missing.append(sid)
+            continue
+        if focal_ids is not None and sid not in focal_ids:
             continue
         if not pu.get("fully_rerated"):
             uncovered.append(sid)
@@ -61,7 +114,8 @@ def main() -> int:
         rec["iterativeScore"] = final
         rec["band"] = band_label(final)
         rec["scoreProvenance"] = {
-            "source": ("dossier-quality-rerate-adm1-cascade6-20261226"
+            "source": ("dossier-quality-rerate-adm1-cascade7-20261226"
+                       if RERATE7 else "dossier-quality-rerate-adm1-cascade6-20261226"
                        if RERATE6 else "dossier-quality-rerate-adm1-cascade5-20261130"
                        if RERATE5 else "dossier-quality-rerate-adm1-cascade4-20261130"
                        if RERATE4 else "dossier-quality-rerate-adm1-cascade3-20261130"
@@ -73,6 +127,8 @@ def main() -> int:
             "cost_usd": pu.get("cost_usd"),
         }
         synced.append(sid)
+    if RERATE7:
+        verify_recordwise(before, admin1, focal_ids or set())
     tmp = Path(H.ADMIN1_PATH).with_suffix(".tmp")
     tmp.write_text(json.dumps(admin1, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(Path(H.ADMIN1_PATH))
