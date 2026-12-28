@@ -11,6 +11,7 @@ scoreProvenance. Units not fully rerated keep their previous final
 from __future__ import annotations
 
 import copy
+import fcntl
 import json
 import os
 import sys
@@ -23,6 +24,7 @@ sys.path.insert(0, str(HERE))
 from cascade9_run_date import require_run_date, iso_run_date  # noqa: E402
 import cascade9_focal as C9F  # noqa: E402
 import cascade9_freeze as C9Z  # noqa: E402
+import cascade9_sync_guard as C9S  # noqa: E402
 import harness as H  # noqa: E402
 from build_data import band_label  # noqa: E402
 
@@ -106,35 +108,11 @@ RERATE9_ID = (f"dossier-quality-rerate-adm1-cascade9-{CASCADE9_RUN_DATE}"
               if RERATE9 else None)
 FROZEN9 = (HERE / "runs" / RERATE9_ID / "frozen-presync.json"
            if RERATE9 else None)
+PREP9 = Path(os.environ.get("CASCADE9_PREP_PATH", C9F.focal_paths(HERE)["prep"]))
+COUNTRY_AGG9 = HERE / "analysis" / "dossier_quality_rerate_cascade9.json"
 
 
-def main() -> int:
-    if RERATE9 and not AGG.is_file():
-        raise SystemExit(f"missing required rerate aggregate: {AGG}")
-    if RERATE9:
-        # Never read or overlay the generic append aggregate in CASCADE-9.
-        C9Z.validate_frozen_marker(FROZEN9, FOCAL9, CASCADE9_RUN_DATE)
-        focal_doc = json.loads(FOCAL9.read_text(encoding="utf-8"))
-        agg = json.loads(AGG.read_text(encoding="utf-8"))
-        validated = C9F.validate_aggregate(agg, focal_doc, "admin1", RERATE9_ID,
-                                           CASCADE9_RUN_DATE)
-        per_unit = {f"region-{rid}": pu for rid, pu in validated.items()}
-        focal_ids = {rid for rid in validated}
-    else:
-        per_unit = {}
-        # Historical lanes retain append-only recovery when the primary is absent.
-        if AGG.exists():
-            per_unit.update(json.loads(AGG.read_text(encoding="utf-8")).get("per_unit", {}))
-        if AGG_APPEND.exists():
-            doc = json.loads(AGG_APPEND.read_text(encoding="utf-8"))
-            per_unit.update(doc.get("per_unit", {}))
-        focal_ids = load_focal_ids(_focal_path(), "admin1") if (RERATE8 or RERATE7) else None
-    admin1 = H.load_admin1()
-    if RERATE9:
-        focal_doc = json.loads(FOCAL9.read_text(encoding="utf-8"))
-        for (kind, rid), name in C9F.focal_typed_ids(focal_doc, "admin1").items():
-            C9F.require(rid in admin1 and admin1[rid].get("name") == name,
-                        f"ADM1 focal/working name mismatch: {kind}:{rid}")
+def _write_sync(admin1, per_unit, focal_ids):
     before = copy.deepcopy(admin1)
     synced, uncovered, missing = [], [], []
     for focal, pu in sorted(per_unit.items()):
@@ -180,6 +158,39 @@ def main() -> int:
         print("uncovered:", ",".join(uncovered[:50]), flush=True)
     return 0
 
+
+def _main_cascade9():
+    # Both aggregates and both ordered input states are proved under the lock.
+    with open(ROOT / "data" / ".apply.lock", "a") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        try:
+            verified = C9S.verify_joint_handoff(
+                root=ROOT, fw=HERE, focal_path=FOCAL9, prep_path=PREP9,
+                country_aggregate_path=COUNTRY_AGG9, admin1_aggregate_path=AGG,
+                country_path=ROOT / "data" / "countries.json",
+                admin1_path=Path(H.ADMIN1_PATH), run_date=CASCADE9_RUN_DATE,
+                invoking_kind="admin1")
+            validated = verified["admin1_finals"]
+            per_unit = {f"region-{rid}": pu for rid, pu in validated.items()}
+            admin1 = json.loads(verified["admin1_bytes"])
+            return _write_sync(admin1, per_unit, set(validated))
+        finally:
+            fcntl.flock(lf, fcntl.LOCK_UN)
+
+
+def main() -> int:
+    if RERATE9:
+        return _main_cascade9()
+    per_unit = {}
+    # Historical lanes retain append-only recovery when the primary is absent.
+    if AGG.exists():
+        per_unit.update(json.loads(AGG.read_text(encoding="utf-8")).get("per_unit", {}))
+    if AGG_APPEND.exists():
+        doc = json.loads(AGG_APPEND.read_text(encoding="utf-8"))
+        per_unit.update(doc.get("per_unit", {}))
+    focal_ids = load_focal_ids(_focal_path(), "admin1") if (RERATE8 or RERATE7) else None
+    admin1 = H.load_admin1()
+    return _write_sync(admin1, per_unit, focal_ids)
 
 if __name__ == "__main__":
     sys.exit(main())

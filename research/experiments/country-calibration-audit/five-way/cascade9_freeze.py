@@ -14,6 +14,8 @@ from cascade9_run_date import iso_run_date, require_run_date, validate_run_date
 ROOT = F.ROOT
 TMP_DIR = F.TMP_DIR
 BASE = F.BASE
+COUNTRY_SYNC_FIELDS = ("score", "iterativeScore", "scoreProvenance", "ratedAt", "band")
+WORKING_SERIALIZATION = "canonical-json-v1"
 
 
 def paths(fw, tmp_dir=TMP_DIR, run_date=None):
@@ -76,6 +78,45 @@ def validate_frozen_maps(frozen):
         value = ent.get("prev_final")
         F.require(isinstance(value, (int, float)) and not isinstance(value, bool)
                   and math.isfinite(value), f"invalid frozen ADM1 seed: {rid}")
+
+def make_country_sync_fields(countries, focal):
+    """Preserve every original field that the approved country sync may replace."""
+    return {rid: {field: {"present": field in countries[rid],
+                           "value": copy_value(countries[rid].get(field))}
+                  for field in COUNTRY_SYNC_FIELDS}
+            for rid in focal["country"]}
+
+
+def copy_value(value):
+    # JSON values are copied through their canonical representation to avoid
+    # aliasing mutable provenance/band values into the frozen marker.
+    return json.loads(json.dumps(value, ensure_ascii=False))
+
+
+def validate_country_sync_fields(frozen, focal):
+    fields = frozen.get("country_sync_fields")
+    F.require(frozen.get("working_serialization") == WORKING_SERIALIZATION,
+              "frozen country input serialization identity is missing")
+    F.require(isinstance(fields, dict) and set(fields) == set(focal["country"]),
+              "frozen country sync-field map does exactly not match focal coverage")
+    for rid, entry in fields.items():
+        F.require(isinstance(entry, dict) and set(entry) == set(COUNTRY_SYNC_FIELDS),
+                  f"invalid frozen country sync fields: {rid}")
+        for field, original in entry.items():
+            F.require(isinstance(original, dict)
+                      and set(original) == {"present", "value"}
+                      and isinstance(original.get("present"), bool),
+                      f"invalid frozen original field: {rid}:{field}")
+            F.require(original["present"] or original["value"] is None,
+                      f"absent frozen field has a value: {rid}:{field}")
+        numeric = [entry[field]["value"] for field in ("iterativeScore", "score")
+                   if entry[field]["present"]
+                   and isinstance(entry[field]["value"], (int, float))
+                   and not isinstance(entry[field]["value"], bool)
+                   and math.isfinite(entry[field]["value"])]
+        F.require(numeric and float(numeric[0]) == float(frozen["countries"][rid]),
+                  f"frozen country sync fields/seed mismatch: {rid}")
+
 
 def validate_focal(doc, frozen, commit=BASE, run_date=None):
     mandatory = {"run_date", "ratedAt", "run_ids", "total", "n_country", "n_admin1",
@@ -189,18 +230,87 @@ def validate_frozen_marker(frozen_path, focal_path, run_date: str, commit=BASE):
     F.require(frozen.get("focal_cascade9") == summary["counts_by_category"],
               "frozen focal category counts mismatch")
     F.require(frozen.get("focal_total") == focal["total"], "frozen focal total mismatch")
+    validate_country_sync_fields(frozen, focal)
     return frozen, focal
+
+
+def validate_rerate_prep(prep_path, country_frozen_path, adm1_frozen_path,
+                         focal_path, run_date: str, commit=BASE):
+    """Require the marker-last commit and bind it to both exact snapshots."""
+    validate_run_date(run_date)
+    prep_path = Path(prep_path)
+    country_frozen_path, adm1_frozen_path = Path(country_frozen_path), Path(adm1_frozen_path)
+    focal_path = Path(focal_path)
+    F.require(prep_path.is_file(), f"missing final rerate prep commit marker: {prep_path}")
+    prep = F.read_json(prep_path)
+    F.require(isinstance(prep, dict) and prep.get("cascade") == 9
+              and prep.get("status") == "ready-for-rerate",
+              "rerate prep marker is not a ready CASCADE-9 commit")
+    F.require(prep.get("run_date") == run_date
+              and prep.get("ratedAt") == iso_run_date(run_date)
+              and prep.get("baseline") == commit, "rerate prep marker date/baseline mismatch")
+    expected_run_ids = {"regen": F.regen_run_ids(run_date), "rerate": F.rerate_run_ids(run_date)}
+    F.require(prep.get("run_ids") == expected_run_ids, "rerate prep marker run IDs mismatch")
+    frozen_c, focal = validate_frozen_marker(country_frozen_path, focal_path, run_date, commit)
+    frozen_a, focal_a = validate_frozen_marker(adm1_frozen_path, focal_path, run_date, commit)
+    country_bytes, adm1_bytes = country_frozen_path.read_bytes(), adm1_frozen_path.read_bytes()
+    F.require(country_bytes == adm1_bytes and frozen_c == frozen_a and focal == focal_a,
+              "country/ADM1 ready snapshots are not byte-identical")
+    snapshots = prep.get("frozen_snapshots")
+    F.require(isinstance(snapshots, dict)
+              and snapshots.get("country") == str(country_frozen_path)
+              and snapshots.get("admin1") == str(adm1_frozen_path),
+              "rerate prep marker snapshot paths mismatch")
+    digest = hashlib.sha256(country_bytes).hexdigest()
+    F.require(prep.get("frozen_sha256") == {"country": digest, "admin1": digest},
+              "rerate prep marker does not bind both exact frozen snapshots")
+    for prep_field, frozen_field in (("baseline_md5", "baseline_md5"),
+                                     ("post_regen_md5", "working_md5"),
+                                     ("baseline_sha256", "baseline_sha256"),
+                                     ("post_regen_sha256", "working_sha256"),
+                                     ("dependency_sha256", "dependency_sha256"),
+                                     ("baseline_dependency_sha256", "baseline_dependency_sha256")):
+        F.require(prep.get(prep_field) == frozen_c.get(frozen_field),
+                  f"rerate prep marker {prep_field} mismatch")
+    F.require(prep.get("run_ids") == frozen_c.get("run_ids")
+              and prep.get("forced_ids") == frozen_c.get("forced_ids")
+              and prep.get("regenerated") == focal.get("regen_set"),
+              "rerate prep marker run/scope identity mismatch")
+    focal_bytes = focal_path.read_bytes()
+    focal_identity = prep.get("focal")
+    F.require(isinstance(focal_identity, dict), "rerate prep marker focal identity is missing")
+    for field, expected in (("total", focal["total"]), ("country", focal["n_country"]),
+                            ("admin1", focal["n_admin1"]),
+                            ("counts_by_category", focal["counts_by_category"]),
+                            ("sha256", hashlib.sha256(focal_bytes).hexdigest())):
+        F.require(focal_identity.get(field) == expected,
+                  f"rerate prep marker focal {field} mismatch")
+    files = focal_identity.get("files")
+    F.require(isinstance(files, list) and len(files) == 2
+              and str(focal_path) in files, "rerate prep marker focal files mismatch")
+    for name in files:
+        path = Path(name)
+        F.require(path.is_file() and path.read_bytes() == focal_bytes,
+                  f"rerate prep marker focal copy is missing/stale: {path}")
+    return prep, frozen_c, focal
 
 
 def validate_frozen_for_rerate(root=ROOT, fw=None, frozen_path=None, focal_path=None,
                                run_date=None, commit=BASE, baseline_loader=None,
                                expected_baseline_md5=F.EXPECTED_BASELINE_MD5,
-                               dependency_lister=None):
-    """Prove all live roster/dossier/dependency bytes identical to freeze."""
+                               dependency_lister=None, prep_path=None):
+    """Prove the commit marker and all live input/dependency bytes match freeze."""
     root = Path(root)
     fw = Path(fw) if fw is not None else root / F.FW_PREFIX
     run_date = require_run_date() if run_date is None else validate_run_date(run_date)
-    frozen, focal = validate_frozen_marker(frozen_path, focal_path, run_date, commit)
+    ids = F.rerate_run_ids(run_date)
+    country_frozen = fw / "runs" / ids["country"] / "frozen-presync.json"
+    adm1_frozen = fw / "runs" / ids["admin1"] / "frozen-presync.json"
+    F.require(Path(frozen_path) in (country_frozen, adm1_frozen),
+              "frozen path does not match the explicit run date/lane")
+    prep_path = Path(prep_path) if prep_path is not None else F.focal_paths(fw)["prep"]
+    prep, frozen, focal = validate_rerate_prep(
+        prep_path, country_frozen, adm1_frozen, focal_path, run_date, commit)
     data = F.load_data_pair(root, commit, baseline_loader, expected_baseline_md5)
     for field in ("baseline_md5", "working_md5", "baseline_sha256", "working_sha256"):
         F.require(data[field] == frozen.get(field), f"live data {field} differs from freeze")
@@ -254,6 +364,8 @@ def freeze(root=ROOT, fw=None, tmp_dir=TMP_DIR, commit=BASE, baseline_loader=Non
     base_country_map, base_admin1_map = frozen_score_maps(base_c, base_a)
     F.require(country_map == base_country_map and admin1_map == base_admin1_map,
               "working frozen maps differ from pinned baseline")
+    F.require(F.encoded(cur_c) == data["working_bytes"]["data/countries.json"],
+              "country input must use canonical-json-v1 for approved transition verification")
     doc = {
         "source": "post-regen CASCADE-9 byte-pinned working data and render dependencies",
         "status": "ready-for-rerate", "run_date": run_date,
@@ -282,9 +394,13 @@ def freeze(root=ROOT, fw=None, tmp_dir=TMP_DIR, commit=BASE, baseline_loader=Non
     doc["focal_ids"] = summary
     doc["focal_total"] = focal["total"]
     doc["focal_sha256"] = hashlib.sha256(focal_bytes).hexdigest()
+    doc["working_serialization"] = WORKING_SERIALIZATION
+    doc["country_sync_fields"] = make_country_sync_fields(cur_c, focal)
+    validate_country_sync_fields(doc, focal)
     F.require(p["count"].read_bytes() == F.count_text(focal),
               "focal count marker does not match focal JSON")
     rendered = F.encoded(doc)
+    frozen_digest = hashlib.sha256(rendered).hexdigest()
     prep = {
         "cascade": 9, "status": "ready-for-rerate", "run_date": run_date,
         "ratedAt": iso_run_date(run_date), "baseline": commit,
@@ -303,6 +419,7 @@ def freeze(root=ROOT, fw=None, tmp_dir=TMP_DIR, commit=BASE, baseline_loader=Non
                   "files": [str(p["tmp_focal"]), str(p["tracked_focal"])]},
         "frozen_snapshots": {"country": str(p["country_frozen"]),
                              "admin1": str(p["adm1_frozen"])},
+        "frozen_sha256": {"country": frozen_digest, "admin1": frozen_digest},
         "seed_partner_rule": "numeric seeds/partners are frozen-only; live bytes must equal freeze",
     }
 

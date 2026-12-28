@@ -122,6 +122,7 @@ def _rerate7_focals():
 RERATE9 = os.environ.get("RERATE9") == "1"
 CASCADE9_RUN_DATE = require_run_date() if RERATE9 else None
 _FOCAL9 = Path(os.environ.get("FOCAL9_PATH", HERE / "research" / "focal-cascade9.json"))
+_PREP9 = Path(os.environ.get("CASCADE9_PREP_PATH", C9F.focal_paths(HERE)["prep"]))
 def _rerate9_focals():
     doc = json.loads(_FOCAL9.read_text(encoding="utf-8"))
     out = []
@@ -213,8 +214,8 @@ MANIFEST = HERE / "research" / (
     _rerate_manifest("cascade2") if RERATE2 else
     ("dossier-quality-manifest-adm1.json" if _ADM1
      else "dossier-quality-manifest.json"))
-SEED = 20261127
-REPEATS = 2
+SEED = C9F.RERATE_SEED
+REPEATS = C9F.RERATE_REPEATS
 MAX_USD_RERATE = Decimal("10.00")
 
 
@@ -240,6 +241,12 @@ def prev_final(rec):
         if isinstance(v, (int, float)):
             return float(v)
     return None
+
+
+def _fatal_cascade9_status(status):
+    """Stopped/failed outcomes are explicit terminal failures, never coverage."""
+    return (isinstance(status, str) and (status in {"stopped", "failed", "failure"}
+            or status.startswith("stopped_") or status.endswith("_failed")))
 
 
 def admin1_dossier(sid, rec, admin1, countries):
@@ -283,7 +290,7 @@ def _preflight_cascade9():
                 "country/ADM1 frozen snapshots are missing or not byte-identical")
     frozen, focal, data = C9Z.validate_frozen_for_rerate(
         root=ROOT, fw=HERE, frozen_path=frozen_path,
-        focal_path=_FOCAL9, run_date=CASCADE9_RUN_DATE)
+        focal_path=_FOCAL9, run_date=CASCADE9_RUN_DATE, prep_path=_PREP9)
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     expected_manifest_id = C9F.regen_run_ids(CASCADE9_RUN_DATE)[kind]
     C9F.require(manifest.get("run_id") == expected_manifest_id,
@@ -686,6 +693,11 @@ def main():
         iterations.append(entry); write_hist()
         print(f"  {iteration}/{planned_total} focal={name_of[focal]} vs {name_of[partner]} "
               f"rep={rep} status={result['status']} score={scores[focal]:.4f} total={total}", flush=True)
+        if RERATE9 and _fatal_cascade9_status(result.get("status")):
+          stopped = (f"{result['status']} at iteration {iteration}: "
+                     f"{focal} vs {partner}; rating explicitly failed")
+          print(stopped, flush=True)
+          break
 
     # Per-unit summary + manifest/aggregate (finals NOT synced to data scores)
     per_unit = {}
@@ -693,13 +705,19 @@ def main():
     for focal, u in units.items():
         its = [e for e in iterations if e["focal"] == focal]
         cost = sum(Decimal(str(e.get("cost_usd", "0"))) for e in its)
+        n_ok = sum(1 for e in its if e["status"] == "ok")
+        expected_pairs = REPEATS * len(u["partners"])
+        fully = (len(its) == expected_pairs and n_ok == expected_pairs
+                 if RERATE9 else len(its) >= expected_pairs)
         per_unit[focal] = {"kind": u["kind"], "rec_id": u["rec_id"], "name": name_of[focal],
                            "tier": tier_of.get(u["rec_id"], "medium"),
                            "seed_previous_final": u["seed"], "rerate_final": scores[focal],
-                           "n_pairs_completed": len(its),
-                           "n_pairs_ok": sum(1 for e in its if e["status"] == "ok"),
-                           "fully_rerated": len(its) >= REPEATS * len(u["partners"]),
-                           "cost_usd": str(cost)}
+                           "n_pairs_completed": len(its), "n_pairs_ok": n_ok,
+                           "fully_rerated": fully, "cost_usd": str(cost)}
+        if RERATE9:
+            per_unit[focal].update({"n_pairs_expected": expected_pairs,
+                                    "status": "ok" if fully else "failed",
+                                    "failed_pairs": len(its) - n_ok})
     uncovered = [pu for pu in per_unit.values() if not pu["fully_rerated"]]
     if RERATE9 or RERATE8 or RERATE7 or RERATE6:
         # Gap-leak excluded / seed-missing focals are uncovered too (they
@@ -712,6 +730,7 @@ def main():
                                   "name": _m.get("name"), "tier": _m.get("rerate_tier", "medium"),
                                   "seed_previous_final": None, "rerate_final": None,
                                   "n_pairs_completed": 0, "n_pairs_ok": 0, "fully_rerated": False,
+                                  "status": "failed", "failed_pairs": 0,
                                   "cost_usd": "0", "reason": "excluded_or_seed_missing"})
     if only:
         # Append mode: never overwrite the original aggregate. Accumulate
@@ -741,6 +760,8 @@ def main():
                          "iterations": iterations}
         if RERATE9:
             aggregate_doc["run_date"] = CASCADE9_RUN_DATE
+            aggregate_doc.update(C9F.cascade9_identity(
+                _frozen, _FOCAL9.read_bytes(), _fp.read_bytes(), _PREP9.read_bytes()))
         AGGREGATE.write_text(json.dumps(aggregate_doc, indent=1, ensure_ascii=False), encoding="utf-8")
     # merge into manifest
     by_rec = {m["rec_id"]: m for m in manifest.get("records", [])}
@@ -760,6 +781,10 @@ def main():
         manifest["rerate_uncovered"] = uncovered
     MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"DONE rerate_finals={ {f: round(scores[f],4) for f in units} } total={total} stopped={stopped}", flush=True)
+    if RERATE9 and (stopped is not None or uncovered
+                    or any(not pu["fully_rerated"] for pu in per_unit.values())):
+        print("CASCADE-9 rerate failed: complete successful coverage is required", flush=True)
+        return 2
     return 0
 
 

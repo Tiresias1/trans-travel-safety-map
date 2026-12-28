@@ -205,7 +205,8 @@ class FixtureCase(unittest.TestCase):
 class FocalFreezeTests(FixtureCase):
     def test_default_prep_directory_is_repository_local(self):
         self.assertEqual(F.TMP_DIR, F.HERE / "analysis" / "cascade9-prep")
-        self.assertFalse(str(F.TMP_DIR).startswith("/tmp/"))
+        self.assertEqual(F.TMP_DIR.relative_to(F.HERE), Path("analysis/cascade9-prep"))
+        self.assertEqual(F.HERE.relative_to(F.ROOT), Path(F.FW_PREFIX.rstrip("/")))
         self.assertEqual(F.focal_paths(F.HERE)["count"],
                          F.TMP_DIR / "focal9-count.txt")
 
@@ -237,7 +238,8 @@ class FocalFreezeTests(FixtureCase):
         Z.validate_frozen_for_rerate(
             root=f.root, fw=f.fw, frozen_path=p["country_frozen"],
             focal_path=p["tracked_focal"], run_date=DATE, commit=COMMIT,
-            baseline_loader=f.loader, expected_baseline_md5=f.expected_md5,
+            prep_path=p["prep"], baseline_loader=f.loader,
+            expected_baseline_md5=f.expected_md5,
             dependency_lister=f.dependency_lister)
 
         # A separate existing records:[] country manifest is a valid empty lane.
@@ -418,7 +420,8 @@ class PostFreezeTests(FixtureCase):
             Z.validate_frozen_for_rerate(
                 root=f.root, fw=f.fw, frozen_path=p["country_frozen"],
                 focal_path=p["tracked_focal"], run_date=DATE, commit=COMMIT,
-                baseline_loader=f.loader, expected_baseline_md5=f.expected_md5,
+                prep_path=p["prep"], baseline_loader=f.loader,
+                expected_baseline_md5=f.expected_md5,
                 dependency_lister=f.dependency_lister)
         (f.fw / "harness.py").write_bytes(original_dep)
 
@@ -427,7 +430,8 @@ class PostFreezeTests(FixtureCase):
             Z.validate_frozen_for_rerate(
                 root=f.root, fw=f.fw, frozen_path=p["country_frozen"],
                 focal_path=p["tracked_focal"], run_date=DATE, commit=COMMIT,
-                baseline_loader=f.loader, expected_baseline_md5=f.expected_md5,
+                prep_path=p["prep"], baseline_loader=f.loader,
+                expected_baseline_md5=f.expected_md5,
                 dependency_lister=f.dependency_lister)
         (f.root / "data/countries.json").write_bytes(original_data)
 
@@ -455,7 +459,8 @@ class PostFreezeTests(FixtureCase):
             Z.validate_frozen_for_rerate(
                 root=f.root, fw=f.fw, frozen_path=p["country_frozen"],
                 focal_path=p["tracked_focal"], run_date=DATE, commit=COMMIT,
-                baseline_loader=f.loader, expected_baseline_md5=f.expected_md5,
+                prep_path=p["prep"], baseline_loader=f.loader,
+                expected_baseline_md5=f.expected_md5,
                 dependency_lister=f.dependency_lister)
 
 class RendererTests(FixtureCase):
@@ -563,11 +568,13 @@ class ReratePreflightTests(FixtureCase):
         m.MANIFEST = F.manifest_paths(f.fw)["country"]
         m.AGGREGATE = f.fw / "analysis/dossier_quality_rerate_cascade9.json"
         m._FOCAL9 = f.frozen_paths()["tracked_focal"]
+        m._PREP9 = f.frozen_paths()["prep"]
         original_validate = m.C9Z.validate_frozen_for_rerate
         def validate(**kwargs):
             kwargs.update(commit=COMMIT, baseline_loader=f.loader,
                           expected_baseline_md5=f.expected_md5,
-                          dependency_lister=f.dependency_lister)
+                          dependency_lister=f.dependency_lister,
+                          prep_path=f.frozen_paths()["prep"])
             return original_validate(**kwargs)
         m.C9Z.validate_frozen_for_rerate = validate
         self.addCleanup(lambda: setattr(m.C9Z, "validate_frozen_for_rerate", original_validate))
@@ -624,6 +631,76 @@ class ReratePreflightTests(FixtureCase):
             with self.assertRaises(F.PrepError):
                 n.main()
             self.assertEqual([p.name for p in n.RUN_DIR.iterdir()], ["frozen-presync.json"])
+
+    def test_missing_prep_marker_fails_before_lock_write_or_provider(self):
+        f = self.fixture
+        f.integrated()
+        m = self._module(f)
+        manifest_before = m.MANIFEST.read_bytes()
+        p = f.frozen_paths()
+        p["prep"].unlink()  # Remove only the final commit marker after a valid freeze.
+        calls = []
+        original_do_one = m.GA._do_one
+        m.GA._do_one = lambda *args, **kwargs: calls.append(1)
+        self.addCleanup(setattr, m.GA, "_do_one", original_do_one)
+        with self.assertRaisesRegex(F.PrepError, "missing final rerate prep commit marker"):
+            m.main()
+        self.assertEqual(calls, [])
+        self.assertFalse(m.AGGREGATE.exists())
+        self.assertFalse((m.RUN_DIR / "writer.lock").exists())
+        self.assertEqual(m.MANIFEST.read_bytes(), manifest_before)
+        self.assertEqual([path.name for path in m.RUN_DIR.iterdir()], ["frozen-presync.json"])
+
+    def test_stale_mismatched_marker_and_other_snapshot_fail_closed(self):
+        f = self.fixture
+        f.integrated()
+        m = self._module(f)
+        p = f.frozen_paths()
+        original_prep = p["prep"].read_bytes()
+        for field in ("run_date", "post_regen_sha256", "frozen_sha256"):
+            with self.subTest(field=field):
+                doc = json.loads(original_prep)
+                if field == "run_date":
+                    doc[field] = "20270116"
+                elif field == "post_regen_sha256":
+                    doc[field] = dict(doc[field])
+                    doc[field]["data/countries.json"] = "0" * 64
+                else:
+                    doc[field] = {"country": "0" * 64, "admin1": "0" * 64}
+                write_json(p["prep"], doc)
+                with self.assertRaises(F.PrepError):
+                    m._preflight_cascade9()
+                self.assertFalse((m.RUN_DIR / "writer.lock").exists())
+                p["prep"].write_bytes(original_prep)
+        original_other = p["adm1_frozen"].read_bytes()
+        p["adm1_frozen"].write_bytes(original_other + b" ")
+        with self.assertRaises(F.PrepError):
+            m._preflight_cascade9()
+        p["adm1_frozen"].write_bytes(original_other)
+
+    def test_interruption_between_snapshot_and_marker_destinations_rejects_launch(self):
+        f = self.fixture
+        f.make_single_admin1_change()
+        f.run_focal()
+        calls = []
+        def interrupted(src, dst):
+            calls.append(Path(dst).name)
+            if Path(dst).name == "cascade9-rerate-prep.json":
+                raise KeyboardInterrupt("synthetic interruption before marker commit")
+            return os.replace(src, dst)
+        with self.assertRaises(KeyboardInterrupt):
+            f.run_freeze(replace_func=interrupted)
+        self.assertEqual(calls, ["frozen-presync.json", "frozen-presync.json",
+                                 "cascade9-rerate-prep.json"])
+        p = f.frozen_paths()
+        self.assertTrue(p["country_frozen"].is_file())
+        self.assertTrue(p["adm1_frozen"].is_file())
+        self.assertFalse(p["prep"].exists())
+        m = self._module(f)
+        with self.assertRaisesRegex(F.PrepError, "missing final rerate prep commit marker"):
+            m.main()
+        self.assertFalse(m.AGGREGATE.exists())
+        self.assertFalse((m.RUN_DIR / "writer.lock").exists())
 
 
 if __name__ == "__main__":

@@ -15,20 +15,25 @@ sources/prose/blind mutations on focals and non-focals alike.
 Run: OPENROUTER_KEY=dummy python3 -m pytest test_cascade9_sync.py -q
 """
 from __future__ import annotations
-import copy, importlib, json, os, shutil, statistics, sys, tempfile, unittest
+import contextlib, copy, importlib, io, json, os, shutil, statistics, sys, tempfile, types, unittest
+from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[3] / "tools"))
 import build_data as BD  # noqa: E402
 import cascade9_focal as C9F  # noqa: E402
+import cascade9_freeze as C9Z  # noqa: E402
+import cascade9_sync_guard as C9S  # noqa: E402
+from test_cascade9_focal_freeze import Fixture, FakeHarness, COMMIT  # noqa: E402
 
 DATE = "20270115"
 
 _ENV_KEYS = ("RERATE3", "RERATE4", "RERATE5", "RERATE6", "RERATE7", "RERATE8",
              "RERATE9", "FOCAL7_PATH", "FOCAL8_PATH", "FOCAL9_PATH",
-             "CASCADE9_RUN_DATE")
+             "CASCADE9_RUN_DATE", "CASCADE9_PREP_PATH")
 
 
 def _fresh_module(name, env):
@@ -58,9 +63,10 @@ def _rec(rid, score, iso3=None):
 
 
 def _final(rid, kind, final, seed=0.1, fully=True):
-    return {"kind": kind, "rec_id": rid, "seed_previous_final": seed,
-            "rerate_final": final, "n_pairs_ok": 4, "n_pairs_completed": 6,
-            "fully_rerated": fully, "cost_usd": "0.01"}
+    return {"kind": kind, "rec_id": rid, "name": f"Name-{rid}",
+            "seed_previous_final": seed, "rerate_final": final,
+            "n_pairs_expected": 6, "n_pairs_ok": 6 if fully else 4,
+            "n_pairs_completed": 6, "fully_rerated": fully, "cost_usd": "0.01"}
 
 
 def _recompute_derived(countries, admin1):
@@ -246,225 +252,421 @@ class TestCountrySyncRerate9(_TmpCase):
                       after["AAA"]["scoreProvenance"])
 
 
-class TestCountryMainRerate9(_TmpCase):
-    def _run_main(self, module, agg_doc=None, write_agg=True):
-        root = self.tmp / "root"
-        data = root / "data"
-        data.mkdir(parents=True, exist_ok=True)
-        (data / "countries.json").write_text(json.dumps(self.countries), encoding="utf-8")
-        (data / "admin1.json").write_text(json.dumps(self.admin1), encoding="utf-8")
-        if agg_doc is None:
-            agg_doc = {
-                "run_id": "dossier-quality-rerate-cascade9-" + DATE,
-                "run_date": DATE, "stopped": None, "transport_failure": 0,
-                "rerate_uncovered": [], "per_unit": {
-                    "region-aaa": _final("AAA", "country", 0.15, seed=0.10),
-                    "region-bbb": _final("BBB", "country", 0.55, seed=0.50),
-                }}
-        module.ROOT = root
-        module.AGG = self.tmp / "country-aggregate.json"
-        if write_agg:
-            module.AGG.write_text(json.dumps(agg_doc), encoding="utf-8")
-        orig_validate = module.C9Z.validate_frozen_marker
-        module.C9Z.validate_frozen_marker = lambda *args, **kwargs: None
+def _load_rerate_module(case, fixture, adm1=False):
+    argv = ["dossier_quality_rerate.py"] + (["adm1"] if adm1 else [])
+    old_argv = sys.argv
+    sys.argv = argv
+    case.addCleanup(setattr, sys, "argv", old_argv)
+    module = _fresh_module("dossier_quality_rerate", {
+        "RERATE9": "1", "FOCAL9_PATH": str(fixture.frozen_paths()["tracked_focal"]),
+        "CASCADE9_RUN_DATE": DATE, "CASCADE9_PREP_PATH": str(fixture.frozen_paths()["prep"]),
+        "OPENROUTER_KEY": "dummy"})
+    kind = "admin1" if adm1 else "country"
+    paths = fixture.frozen_paths()
+    module.HERE = fixture.fw
+    module.ROOT = fixture.root
+    module.RUN_DIR = fixture.fw / "runs" / C9F.rerate_run_ids(DATE)[kind]
+    module.MANIFEST = C9F.manifest_paths(fixture.fw)[kind]
+    module.AGGREGATE = (fixture.fw / "analysis" /
+                        ("dossier_quality_rerate_adm1_cascade9.json" if adm1
+                         else "dossier_quality_rerate_cascade9.json"))
+    module.AGGREGATE.parent.mkdir(parents=True, exist_ok=True)
+    module._FOCAL9 = paths["tracked_focal"]
+    module._PREP9 = paths["prep"]
+    def validate(**kwargs):
+        kwargs.update(commit=COMMIT, baseline_loader=fixture.loader,
+                      expected_baseline_md5=fixture.expected_md5,
+                      dependency_lister=fixture.dependency_lister, prep_path=paths["prep"])
+        return C9Z.validate_frozen_for_rerate(**kwargs)
+    module.C9Z = types.SimpleNamespace(validate_frozen_for_rerate=validate)
+    harness = FakeHarness()
+    module.H = types.SimpleNamespace(
+        COUNTRIES_PATH=fixture.root / "data/countries.json",
+        ADMIN1_PATH=fixture.root / "data/admin1.json",
+        render_country_dossier=harness.render_country_dossier,
+        render_admin1_dossier=harness.render_admin1_dossier,
+        neutralize=harness.neutralize,
+        find_identity_leaks=lambda *args: [],
+        assert_user_text_clean=lambda *args: None,
+        load_countries=lambda: json.loads((fixture.root / "data/countries.json").read_text()),
+        load_admin1=lambda: json.loads((fixture.root / "data/admin1.json").read_text()))
+    real_v4 = module.V4
+    module.V4 = types.SimpleNamespace(build=lambda key: [{"_system": "synthetic"}],
+                                      sha=real_v4.sha)
+    real_ga = module.GA
+    names = ("DIRECTIVE", "build_dossier", "combined_user", "pick_model_balanced",
+             "alpha_for_update", "_rng_state_from_json", "_rng_state_to_json", "_do_one")
+    module.GA = types.SimpleNamespace(**{name: getattr(real_ga, name) for name in names})
+    return module
+
+
+def _ok_result(calls):
+    calls.append(1)
+    return {"status": "ok", "A_rating": 0.25, "B_rating": 0.75, "cost_usd": "0.01"}
+
+
+def _complete_rerates(case, fixture):
+    modules = []
+    for adm1 in (False, True):
+        module = _load_rerate_module(case, fixture, adm1)
+        calls = []
+        module.GA._do_one = lambda *args, **kwargs: _ok_result(calls)
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = module.main()
+        if result != 0:
+            raise AssertionError(f"synthetic complete rerate failed: adm1={adm1}, rc={result}")
+        modules.append(module)
+    return modules
+
+
+def _load_sync_modules(case, fixture):
+    paths = fixture.frozen_paths()
+    env = {"RERATE9": "1", "FOCAL9_PATH": str(paths["tracked_focal"]),
+           "CASCADE9_RUN_DATE": DATE, "CASCADE9_PREP_PATH": str(paths["prep"]),
+           "OPENROUTER_KEY": "dummy"}
+    country = _fresh_module("sync_rerate_finals_broader", env)
+    admin1 = _fresh_module("adm1_sync_finals", env)
+    country_aggregate = fixture.fw / "analysis/dossier_quality_rerate_cascade9.json"
+    admin1_aggregate = fixture.fw / "analysis/dossier_quality_rerate_adm1_cascade9.json"
+    for module in (country, admin1):
+        module.ROOT = fixture.root
+        module.HERE = fixture.fw
+        module.FOCAL9 = paths["tracked_focal"]
+        module.PREP9 = paths["prep"]
+    country.AGG = country_aggregate
+    country.ADM1_AGG9 = admin1_aggregate
+    admin1.AGG = admin1_aggregate
+    admin1.COUNTRY_AGG9 = country_aggregate
+    old_admin1_path = admin1.H.ADMIN1_PATH
+    admin1.H.ADMIN1_PATH = fixture.root / "data/admin1.json"
+    case.addCleanup(setattr, admin1.H, "ADMIN1_PATH", old_admin1_path)
+    original_verify = C9S.verify_joint_handoff
+    def verify(**kwargs):
+        kwargs.update(commit=COMMIT, baseline_loader=fixture.loader,
+                      expected_baseline_md5=fixture.expected_md5,
+                      dependency_lister=fixture.dependency_lister)
+        return original_verify(**kwargs)
+    C9S.verify_joint_handoff = verify
+    case.addCleanup(setattr, C9S, "verify_joint_handoff", original_verify)
+    return country, admin1
+
+
+def _reset_rerate(module, manifest_bytes):
+    for path in module.RUN_DIR.iterdir():
+        if path.name == "frozen-presync.json":
+            continue
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    module.AGGREGATE.unlink(missing_ok=True)
+    module.MANIFEST.write_bytes(manifest_bytes)
+
+
+class TestCascade9RerateResults(unittest.TestCase):
+    def test_actual_unknown_charge_status_is_terminal(self):
+        import global_adm1_iterative as GA
+        with tempfile.TemporaryDirectory(prefix="cascade9-unknown-charge-") as tmp:
+            model = next(iter(GA.PM.SINGLE_MODELS))
+            response = {"usage": {}, "raw_response": "{}"}
+            with mock.patch.object(GA.PM, "call_v4", return_value=response) as call:
+                result = GA._do_one(Path(tmp), 1, model, "A", "B", "system", "user")
+            self.assertEqual(result["status"], "stopped_unknown_charge")
+            self.assertEqual(call.call_count, 1)
+
+    def test_country_and_adm1_failure_coverage_and_valid_complete_results(self):
+        for adm1 in (False, True):
+            with self.subTest(kind="admin1" if adm1 else "country"), tempfile.TemporaryDirectory(
+                    prefix="cascade9-rerate-results-") as tmp:
+                fixture = Fixture(tmp)
+                if adm1:
+                    fixture.make_single_admin1_change()
+                    fixture.run_focal()
+                    fixture.run_freeze()
+                else:
+                    fixture.integrated()
+                module = _load_rerate_module(self, fixture, adm1)
+                manifest_bytes = module.MANIFEST.read_bytes()
+                kind = "admin1" if adm1 else "country"
+                paths = fixture.frozen_paths()
+                frozen = json.loads(paths["country_frozen"].read_text())
+                focal = json.loads(paths["tracked_focal"].read_text())
+                identity = C9F.cascade9_identity(
+                    frozen, paths["tracked_focal"].read_bytes(),
+                    paths["country_frozen"].read_bytes(), paths["prep"].read_bytes())
+                def run_result(result_function):
+                    _reset_rerate(module, manifest_bytes)
+                    calls = []
+                    module.GA._do_one = lambda *args, **kwargs: result_function(calls)
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        rc = module.main()
+                    aggregate = json.loads(module.AGGREGATE.read_text())
+                    return rc, calls, aggregate
+                def validate(aggregate):
+                    return C9F.validate_aggregate(aggregate, focal, kind, module.RUN_ID,
+                                                  DATE, frozen, identity)
+
+                rc, calls, aggregate = run_result(
+                    lambda calls: (calls.append(1) or {"status": "stopped_unknown_charge"}))
+                self.assertEqual((rc, len(calls)), (2, 1))
+                self.assertIn("stopped_unknown_charge", aggregate["stopped"])
+                pu = next(iter(aggregate["per_unit"].values()))
+                self.assertEqual((pu["status"], pu["n_pairs_ok"], pu["fully_rerated"]),
+                                 ("failed", 0, False))
+                with self.assertRaises(C9F.PrepError):
+                    validate(aggregate)
+
+                rc, calls, aggregate = run_result(
+                    lambda calls: (calls.append(1) or {"status": "rejected", "cost_usd": "0.01"}))
+                self.assertEqual((rc, len(calls)), (2, 6))
+                pu = next(iter(aggregate["per_unit"].values()))
+                self.assertEqual((pu["n_pairs_completed"], pu["n_pairs_ok"], pu["fully_rerated"]),
+                                 (6, 0, False))
+                with self.assertRaises(C9F.PrepError):
+                    validate(aggregate)
+
+                def mixed(calls):
+                    calls.append(1)
+                    if len(calls) % 2:
+                        return {"status": "ok", "A_rating": 0.25, "B_rating": 0.75,
+                                "cost_usd": "0.01"}
+                    return {"status": "rejected", "cost_usd": "0.01"}
+                rc, calls, aggregate = run_result(mixed)
+                self.assertEqual((rc, len(calls)), (2, 6))
+                pu = next(iter(aggregate["per_unit"].values()))
+                self.assertEqual((pu["n_pairs_completed"], pu["n_pairs_ok"], pu["fully_rerated"]),
+                                 (6, 3, False))
+                with self.assertRaises(C9F.PrepError):
+                    validate(aggregate)
+
+                module.MAX_USD_RERATE = Decimal("0.01")
+                rc, calls, aggregate = run_result(_ok_result)
+                module.MAX_USD_RERATE = Decimal("10.00")
+                self.assertEqual((rc, len(calls)), (2, 1))
+                self.assertIn("MAX_USD_RERATE", aggregate["stopped"])
+                self.assertFalse(next(iter(aggregate["per_unit"].values()))["fully_rerated"])
+                with self.assertRaises(C9F.PrepError):
+                    validate(aggregate)
+
+                rc, calls, aggregate = run_result(_ok_result)
+                self.assertEqual((rc, len(calls)), (0, 6))
+                validated = validate(aggregate)
+                self.assertEqual(len(validated), 1)
+                pu = next(iter(validated.values()))
+                self.assertEqual((pu["n_pairs_expected"], pu["n_pairs_completed"],
+                                  pu["n_pairs_ok"], pu["fully_rerated"]), (6, 6, 6, True))
+
+
+class TestCascade9SyncHandoff(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="cascade9-sync-handoff-")
+        self.addCleanup(self.temp.cleanup)
+        self.fixture = Fixture(self.temp.name)
+        self.fixture.integrated()
+        _complete_rerates(self, self.fixture)
+        self.country, self.admin1 = _load_sync_modules(self, self.fixture)
+        self.country_path = self.fixture.root / "data/countries.json"
+        self.admin1_path = self.fixture.root / "data/admin1.json"
+        self.original_country = self.country_path.read_bytes()
+        self.original_admin1 = self.admin1_path.read_bytes()
+        self.country_agg_path = self.country.AGG
+        self.admin1_agg_path = self.admin1.AGG
+        self.country_agg_bytes = self.country_agg_path.read_bytes()
+        self.admin1_agg_bytes = self.admin1_agg_path.read_bytes()
+
+    def assert_initial_data(self):
+        self.assertEqual(self.country_path.read_bytes(), self.original_country)
+        self.assertEqual(self.admin1_path.read_bytes(), self.original_admin1)
+
+    def test_missing_partial_other_aggregate_and_out_of_order_never_write(self):
+        self.admin1_agg_path.unlink()
+        with self.assertRaises(C9F.PrepError):
+            self.country.main()
+        self.assert_initial_data()
+        self.admin1_agg_path.write_bytes(self.admin1_agg_bytes)
+        partial = json.loads(self.admin1_agg_bytes)
+        partial["per_unit"].pop(next(iter(partial["per_unit"])))
+        self.admin1_agg_path.write_text(json.dumps(partial))
+        with self.assertRaises(C9F.PrepError):
+            self.country.main()
+        self.assert_initial_data()
+        self.admin1_agg_path.write_bytes(self.admin1_agg_bytes)
+        with self.assertRaisesRegex(C9F.PrepError, "out-of-order"):
+            self.admin1.main()
+        self.assert_initial_data()
+
+    def test_valid_ordered_handoff_and_failure_between_replacements_recovery(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.country.main(), 0)
+        post_country = self.country_path.read_bytes()
+        self.assertNotEqual(post_country, self.original_country)
+        self.assertEqual(self.admin1_path.read_bytes(), self.original_admin1)
+
+        self.country_agg_path.unlink()
+        with self.assertRaises(C9F.PrepError):
+            self.admin1.main()
+        self.assertEqual(self.country_path.read_bytes(), post_country)
+        self.assertEqual(self.admin1_path.read_bytes(), self.original_admin1)
+        self.country_agg_path.write_bytes(self.country_agg_bytes)
+        partial = json.loads(self.country_agg_bytes)
+        partial["per_unit"].pop(next(iter(partial["per_unit"])))
+        self.country_agg_path.write_text(json.dumps(partial))
+        with self.assertRaises(C9F.PrepError):
+            self.admin1.main()
+        self.assertEqual(self.admin1_path.read_bytes(), self.original_admin1)
+        self.country_agg_path.write_bytes(self.country_agg_bytes)
+
+        self.admin1_path.write_bytes(self.original_admin1 + b" ")
+        with self.assertRaises(C9F.PrepError):
+            self.admin1.main()
+        self.assertEqual(self.country_path.read_bytes(), post_country)
+        self.admin1_path.write_bytes(self.original_admin1)
+
+        original_atomic = C9F.atomic_replace
+        def fail_replace(*args, **kwargs):
+            raise C9F.PrepError("injected ADM1 replacement failure")
+        C9F.atomic_replace = fail_replace
         try:
-            module.main()
+            with self.assertRaisesRegex(C9F.PrepError, "injected ADM1"):
+                self.admin1.main()
         finally:
-            module.C9Z.validate_frozen_marker = orig_validate
-        return (json.loads((data / "countries.json").read_text(encoding="utf-8")),
-                json.loads((data / "admin1.json").read_text(encoding="utf-8")),
-                (data / ".apply.lock").exists())
+            C9F.atomic_replace = original_atomic
+        self.assertEqual(self.country_path.read_bytes(), post_country)
+        self.assertEqual(self.admin1_path.read_bytes(), self.original_admin1)
 
-    def test_country_main_validates_and_does_not_write_admin1(self):
-        m = _fresh_module("sync_rerate_finals_broader", self.env)
-        countries, admin1, _ = self._run_main(m)
-        self.assertEqual(countries["AAA"]["score"], 0.15)
-        self.assertEqual(countries["BBB"]["score"], 0.55)
-        self.assertEqual(countries["AAA"]["ratedAt"], "2027-01-15")
-        self.assertEqual(admin1, self.admin1)
+        # The approved intermediate state is explicitly recoverable by ADM1 only.
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.admin1.main(), 0)
+        self.assertEqual(self.country_path.read_bytes(), post_country)
+        self.assertNotEqual(self.admin1_path.read_bytes(), self.original_admin1)
+        country_doc = json.loads(post_country)
+        admin1_doc = json.loads(self.admin1_path.read_text())
+        country_agg = json.loads(self.country_agg_bytes)
+        admin1_agg = json.loads(self.admin1_agg_bytes)
+        for pu in country_agg["per_unit"].values():
+            self.assertEqual(country_doc[pu["rec_id"]]["score"], pu["rerate_final"])
+            self.assertEqual(country_doc[pu["rec_id"]]["ratedAt"], "2027-01-15")
+        for pu in admin1_agg["per_unit"].values():
+            rec = admin1_doc[pu["rec_id"]]
+            self.assertEqual(rec["score"], pu["rerate_final"])
+            self.assertEqual(rec["iterativeScore"], pu["rerate_final"])
+            self.assertEqual(rec["scoreProvenance"]["n_pairs_ok"], 6)
 
-    def test_country_main_missing_and_invalid_aggregates_never_write_or_lock(self):
-        m = _fresh_module("sync_rerate_finals_broader", self.env)
-        with self.assertRaises(SystemExit):
-            self._run_main(m, write_agg=False)
-        self.assertFalse((self.tmp / "root/data/.apply.lock").exists())
-        invalid = {"run_id": "wrong", "run_date": DATE, "stopped": None,
-                   "transport_failure": 0, "rerate_uncovered": [], "per_unit": {}}
+    def test_stale_identity_seed_name_hash_and_post_freeze_edits_fail_both_lanes(self):
+        def first_per_unit(doc):
+            return next(iter(doc["per_unit"].values()))
+        mutations = (
+            ("seed", lambda doc: first_per_unit(doc).__setitem__("seed_previous_final", 0.999)),
+            ("missing-seed", lambda doc: first_per_unit(doc).pop("seed_previous_final")),
+            ("name", lambda doc: first_per_unit(doc).__setitem__("name", "Wrong name")),
+            ("missing-name", lambda doc: first_per_unit(doc).pop("name")),
+            ("frozen-hash", lambda doc: doc.__setitem__("frozen_sha256", "0" * 64)),
+            ("focal-hash", lambda doc: doc.__setitem__("focal_sha256", "0" * 64)),
+            ("prep-hash", lambda doc: doc.__setitem__("prep_sha256", "0" * 64)),
+        )
+        for lane, path, original in (("country", self.country_agg_path, self.country_agg_bytes),
+                                     ("admin1", self.admin1_agg_path, self.admin1_agg_bytes)):
+            for label, mutate in mutations:
+                with self.subTest(lane=lane, mutation=label):
+                    doc = json.loads(original)
+                    mutate(doc)
+                    path.write_text(json.dumps(doc))
+                    with self.assertRaises(C9F.PrepError):
+                        self.country.main()
+                    self.assert_initial_data()
+                    path.write_bytes(original)
+
+        for lane, path, rid, original in (("country", self.country_path, "C000", self.original_country),
+                                          ("admin1", self.admin1_path, "A0000", self.original_admin1)):
+            for field in ("blindSummary", "name"):
+                with self.subTest(lane=lane, live_field=field):
+                    doc = json.loads(original)
+                    doc[rid][field] = "post-freeze mismatch"
+                    path.write_text(json.dumps(doc, ensure_ascii=False, indent=1))
+                    with self.assertRaises(C9F.PrepError):
+                        self.country.main()
+                    path.write_bytes(original)
+                    self.assert_initial_data()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.country.main()
+        post_country = self.country_path.read_bytes()
+        doc = json.loads(self.admin1_agg_bytes)
+        first_per_unit(doc)["seed_previous_final"] = 0.999
+        self.admin1_agg_path.write_text(json.dumps(doc))
         with self.assertRaises(C9F.PrepError):
-            self._run_main(m, invalid)
-        root = self.tmp / "root/data"
-        self.assertEqual(json.loads((root / "countries.json").read_text()), self.countries)
-        self.assertEqual(json.loads((root / "admin1.json").read_text()), self.admin1)
-        self.assertFalse((root / ".apply.lock").exists())
-
-    def test_country_empty_lane_accepts_only_exact_empty_aggregate(self):
-        doc = json.loads(self.focal_path.read_text(encoding="utf-8"))
-        doc["focals"] = [x for x in doc["focals"] if x["kind"] != "country"]
-        empty_focal = self.tmp / "empty-country-focal.json"
-        empty_focal.write_text(json.dumps(doc), encoding="utf-8")
-        env = dict(self.env, FOCAL9_PATH=str(empty_focal))
-        m = _fresh_module("sync_rerate_finals_broader", env)
-        empty_agg = {"run_id": "dossier-quality-rerate-cascade9-" + DATE,
-                     "run_date": DATE, "stopped": None, "transport_failure": 0,
-                     "rerate_uncovered": [], "per_unit": {}}
-        countries, admin1, _ = self._run_main(m, empty_agg)
-        self.assertEqual(countries, self.countries)
-        self.assertEqual(admin1, self.admin1)
-        root = self.tmp / "root" / "data"
-        (root / ".apply.lock").unlink()  # remove the successful run's lock
-        with self.assertRaises(C9F.PrepError):
-            self._run_main(m, dict(empty_agg, per_unit={
-                "region-aaa": _final("AAA", "country", 0.15)}))
-        self.assertEqual(json.loads((root / "countries.json").read_text()), self.countries)
-        self.assertFalse((root / ".apply.lock").exists())
+            self.admin1.main()
+        self.assertEqual(self.country_path.read_bytes(), post_country)
+        self.assertEqual(self.admin1_path.read_bytes(), self.original_admin1)
 
 
-class TestAdm1SyncRerate9(_TmpCase):
-    def _run_main(self, module, per_unit=None, append_doc=None, agg_updates=None):
-        """Patch paths/marker to tmp copies, run main(), and restore."""
-        agg = self.tmp / "dossier_quality_rerate_adm1_cascade9.json"
-        if per_unit is None:
-            per_unit = {
-                "region-a1": _final("A1", "admin1", 0.12, seed=0.30),
-                "region-a2": _final("A2", "admin1", 0.55, seed=0.45),
-            }
-        agg_doc = {"run_id": "dossier-quality-rerate-adm1-cascade9-" + DATE,
-                   "run_date": DATE, "stopped": None, "transport_failure": 0,
-                   "rerate_uncovered": [], "per_unit": per_unit}
-        agg_doc.update(agg_updates or {})
-        agg.write_text(json.dumps(agg_doc), encoding="utf-8")
-        orig_agg, orig_append = module.AGG, module.AGG_APPEND
+class TestCascade9EmptyLaneHandoff(unittest.TestCase):
+    def test_valid_ordered_handoff_with_either_empty_lane(self):
+        for empty_kind in ("country", "admin1"):
+            with self.subTest(empty=empty_kind), tempfile.TemporaryDirectory(
+                    prefix="cascade9-empty-handoff-") as tmp:
+                fixture = Fixture(tmp)
+                if empty_kind == "country":
+                    fixture.make_single_admin1_change()
+                else:
+                    fixture.cur_c["C000"]["blindOutOfScope"] = "excluded parent change"
+                    entries = [{"kind": "country", "rec_id": "C000", "name": "Country 0",
+                                "reasons": ["test"]}]
+                    fixture.write_working()
+                    fixture.write_scope(entries)
+                focal = fixture.run_focal()
+                fixture.run_freeze()
+                self.assertEqual(focal["n_country" if empty_kind == "country" else "n_admin1"], 0)
+                _complete_rerates(self, fixture)
+                country, admin1 = _load_sync_modules(self, fixture)
+                original_country = (fixture.root / "data/countries.json").read_bytes()
+                original_admin1 = (fixture.root / "data/admin1.json").read_bytes()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(country.main(), 0)
+                    self.assertEqual(admin1.main(), 0)
+                if empty_kind == "country":
+                    self.assertEqual((fixture.root / "data/countries.json").read_bytes(),
+                                     original_country)
+                    self.assertNotEqual((fixture.root / "data/admin1.json").read_bytes(),
+                                        original_admin1)
+                else:
+                    self.assertNotEqual((fixture.root / "data/countries.json").read_bytes(),
+                                        original_country)
+                    self.assertEqual((fixture.root / "data/admin1.json").read_bytes(),
+                                     original_admin1)
+
+
+class TestHistoricalAdm1Sync(_TmpCase):
+    def test_historical_append_only_lane_still_applies(self):
+        module = _fresh_module("adm1_sync_finals",
+                               {"RERATE8": "1", "FOCAL8_PATH": str(self.focal_path),
+                                "OPENROUTER_KEY": "dummy"})
+        module.AGG = self.tmp / "missing-historical-primary.json"
+        module.AGG_APPEND = self.tmp / "historical-append.json"
+        module.AGG_APPEND.write_text(json.dumps({"per_unit": {
+            "region-a1": _final("A1", "admin1", 0.12, seed=0.30)}}))
         orig_path, orig_load = module.H.ADMIN1_PATH, module.H.load_admin1
-        orig_validate = module.C9Z.validate_frozen_marker
-        module.AGG = agg
-        module.AGG_APPEND = self.tmp / "append.json"
-        if append_doc is not None:
-            module.AGG_APPEND.write_text(json.dumps(append_doc), encoding="utf-8")
         module.H.ADMIN1_PATH = self.apath
         module.H.load_admin1 = lambda: json.loads(self.apath.read_text(encoding="utf-8"))
-        module.C9Z.validate_frozen_marker = lambda *args, **kwargs: None
         try:
             self.assertEqual(module.main(), 0)
         finally:
-            module.AGG, module.AGG_APPEND = orig_agg, orig_append
             module.H.ADMIN1_PATH, module.H.load_admin1 = orig_path, orig_load
-            module.C9Z.validate_frozen_marker = orig_validate
-        return json.loads(self.apath.read_text(encoding="utf-8"))
-
-    def test_applies_focals_only_with_band_and_provenance(self):
-        m = _fresh_module("adm1_sync_finals", self.env)
-        before = copy.deepcopy(self.admin1)
-        after = self._run_main(m)
-        self.assertEqual(after["A1"]["score"], 0.12)
-        self.assertEqual(after["A1"]["iterativeScore"], 0.12)
-        self.assertEqual(after["A1"]["band"], BD.band_label(0.12))
-        self.assertEqual(after["A1"]["scoreProvenance"]["source"],
-                         "dossier-quality-rerate-adm1-cascade9-20270115")
-        self.assertEqual(after["A1"]["scoreProvenance"]["seed_previous_final"], 0.30)
-        self.assertEqual(after["A1"]["scoreProvenance"]["rerate_final"], 0.12)
-        self.assertEqual(after["A1"]["scoreProvenance"]["n_pairs_ok"], 4)
-        self.assertEqual(after["A1X"], before["A1X"])  # non-focal untouched
-        self.assertEqual(after["A2"]["score"], 0.55)
-        self.assertEqual(after["A1"]["ratedAt"], "2027-01-15")
-        self.assertEqual(after["A2"]["ratedAt"], "2027-01-15")
-        for rid in after:
-            self.assertEqual(after[rid]["sources"], before[rid]["sources"])
-            self.assertEqual(after[rid]["summary"], before[rid]["summary"])
-            self.assertEqual(after[rid]["blindSourceSummaries"],
-                             before[rid]["blindSourceSummaries"])
-        # derived recomputation stays within allowed fields
-        countries = json.loads(self.cpath.read_text(encoding="utf-8"))
-        _recompute_derived(countries, after)
-        focals = m.load_focal_ids(self.focal_path, "admin1")
-        self.assertEqual(m.verify_recordwise(before, after, focals), {"unexpected": 0})
-        self.assertTrue(after["A1"]["lowEndUncertain"])  # 0.12 < 0.20
-        self.assertIn("divisionSpread", countries["AAA"])
-
-    def test_stale_same_key_append_cannot_change_cascade9(self):
-        m = _fresh_module("adm1_sync_finals", self.env)
-        append = {"run_id": "dossier-quality-rerate-adm1-20201130",
-                  "per_unit": {"region-a1": _final("A1", "admin1", 0.99, seed=0.01)}}
-        after = self._run_main(m, append_doc=append)
-        self.assertEqual(after["A1"]["score"], 0.12)
-        self.assertEqual(after["A2"]["score"], 0.55)
-
-    def test_wrong_missing_partial_and_out_of_scope_aggregates_do_not_write(self):
-        m = _fresh_module("adm1_sync_finals", self.env)
-        valid = {"region-a1": _final("A1", "admin1", 0.12, seed=0.30),
-                 "region-a2": _final("A2", "admin1", 0.55, seed=0.45)}
-        cases = [
-            (None, {"run_id": "wrong"}),
-            (None, {"run_date": "20270116"}),
-            (None, {"stopped": "budget"}),
-            (None, {"transport_failure": 1}),
-            (None, {"rerate_uncovered": [{"rec_id": "A1"}]}),
-            ({"region-a1": valid["region-a1"]}, None),
-            (dict(valid, **{"region-a2": _final("A2", "admin1", 0.55, fully=False)}), None),
-            (dict(valid, **{"region-x": _final("A1X", "admin1", 0.02)}), None),
-        ]
-        for per_unit, updates in cases:
-            with self.subTest(updates=updates, per_unit=per_unit):
-                self.apath.write_text(json.dumps(self.admin1), encoding="utf-8")
-                before = self.apath.read_bytes()
-                with self.assertRaises((SystemExit, C9F.PrepError)):
-                    self._run_main(m, per_unit=per_unit, agg_updates=updates)
-                self.assertEqual(self.apath.read_bytes(), before)
-
-    def test_missing_primary_aggregate_fails_even_if_append_exists(self):
-        m = _fresh_module("adm1_sync_finals", self.env)
-        m.AGG = self.tmp / "missing-primary.json"
-        m.AGG_APPEND = self.tmp / "append.json"
-        m.AGG_APPEND.write_text(json.dumps({"per_unit": {}}), encoding="utf-8")
-        before = self.apath.read_bytes()
-        with self.assertRaises(SystemExit):
-            m.main()
-        self.assertEqual(self.apath.read_bytes(), before)
-
-    def test_empty_lane_requires_and_accepts_exact_empty_aggregate(self):
-        doc = json.loads(self.focal_path.read_text(encoding="utf-8"))
-        doc["focals"] = [x for x in doc["focals"] if x["kind"] != "admin1"]
-        empty_focal = self.tmp / "empty-admin1-focal.json"
-        empty_focal.write_text(json.dumps(doc), encoding="utf-8")
-        env = dict(self.env, FOCAL9_PATH=str(empty_focal))
-        m = _fresh_module("adm1_sync_finals", env)
-        after = self._run_main(m, per_unit={})
-        self.assertEqual(after, self.admin1)
-        with self.assertRaises(C9F.PrepError):
-            self._run_main(m, per_unit={
-                "region-a1": _final("A1", "admin1", 0.12, seed=0.30)})
-        self.assertEqual(json.loads(self.apath.read_text(encoding="utf-8")), self.admin1)
-
-    def test_historical_append_only_lane_still_applies(self):
-        m = _fresh_module("adm1_sync_finals",
-                          {"RERATE8": "1", "FOCAL8_PATH": str(self.focal_path),
-                           "OPENROUTER_KEY": "dummy"})
-        m.AGG = self.tmp / "missing-historical-primary.json"
-        m.AGG_APPEND = self.tmp / "historical-append.json"
-        m.AGG_APPEND.write_text(json.dumps({"per_unit": {
-            "region-a1": _final("A1", "admin1", 0.12, seed=0.30)}}), encoding="utf-8")
-        orig_path, orig_load = m.H.ADMIN1_PATH, m.H.load_admin1
-        m.H.ADMIN1_PATH = self.apath
-        m.H.load_admin1 = lambda: json.loads(self.apath.read_text(encoding="utf-8"))
-        try:
-            self.assertEqual(m.main(), 0)
-        finally:
-            m.H.ADMIN1_PATH, m.H.load_admin1 = orig_path, orig_load
         after = json.loads(self.apath.read_text(encoding="utf-8"))
         self.assertEqual(after["A1"]["score"], 0.12)
         self.assertEqual(after["A1"]["ratedAt"], "2026-01-01")
         self.assertEqual(after["A2"], self.admin1["A2"])
 
     def test_unexpected_mutations_rejected(self):
-        m = _fresh_module("adm1_sync_finals", self.env)
-        focals = m.load_focal_ids(self.focal_path, "admin1")
+        module = _fresh_module("adm1_sync_finals", self.env)
+        focals = module.load_focal_ids(self.focal_path, "admin1")
         tampered = copy.deepcopy(self.admin1)
         tampered["A1X"]["summary"] = "<p>tampered prose</p>"
         tampered["A1"]["blindSummary"] = "tampered blind"
-        found = m.find_unexpected_changes(self.admin1, tampered, focals)
-        self.assertEqual(sorted(found),
-                         [("A1", "blindSummary"), ("A1X", "summary")])
+        found = module.find_unexpected_changes(self.admin1, tampered, focals)
+        self.assertEqual(sorted(found), [("A1", "blindSummary"), ("A1X", "summary")])
         with self.assertRaises(SystemExit):
-            m.verify_recordwise(self.admin1, tampered, focals)
+            module.verify_recordwise(self.admin1, tampered, focals)
 
 
 class TestRerate9ModuleConstants(_TmpCase):

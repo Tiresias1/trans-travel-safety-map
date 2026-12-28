@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from cascade9_run_date import require_run_date, iso_run_date  # noqa: E402
 import cascade9_focal as C9F  # noqa: E402
 import cascade9_freeze as C9Z  # noqa: E402
+import cascade9_sync_guard as C9S  # noqa: E402
 from build_data import band_label  # noqa: E402
 # RERATE3=1 selects the CASCADE-3 country aggregate/provenance; RERATE4=1,
 # RERATE5=1, RERATE6=1, RERATE7=1, RERATE8=1 and RERATE9=1 (takes
@@ -56,6 +57,8 @@ RERATE9_ID = (f"dossier-quality-rerate-cascade9-{CASCADE9_RUN_DATE}"
               if RERATE9 else None)
 FROZEN9 = (HERE / "runs" / RERATE9_ID / "frozen-presync.json"
            if RERATE9 else None)
+PREP9 = Path(os.environ.get("CASCADE9_PREP_PATH", C9F.focal_paths(HERE)["prep"]))
+ADM1_AGG9 = HERE / "analysis" / "dossier_quality_rerate_adm1_cascade9.json"
 # Record-wise verification (RERATE7/8): focals may change only their score,
 # iterativeScore, provenance/ratedAt and derived band; every other record
 # may change only derived fields (recomputed by tools/build_data.py).
@@ -106,6 +109,11 @@ def sync(kind, path, finals, focal_ids=None):
                         f"invalid/incomplete CASCADE-9 final: {kind}:{rec_id}")
     doc = json.loads(path.read_text(encoding="utf-8"))
     before = copy.deepcopy(doc)
+    if RERATE9:
+        updated = C9S.apply_country_finals(doc, finals, RERATE9_ID, CASCADE9_RUN_DATE)
+        verify_recordwise(before, updated, focal_ids or set())
+        C9F.atomic_replace(path, C9F.encoded(updated))
+        return len(finals)
     n = 0
     for rec_id, pu in finals.items():
         if pu.get("kind") != kind or not pu.get("fully_rerated"):
@@ -184,40 +192,45 @@ def sync(kind, path, finals, focal_ids=None):
     C9F.atomic_replace(path, json.dumps(doc, ensure_ascii=False, indent=1).encode("utf-8"))
     return n
 
+def _main_cascade9():
+    # The joint verification is inside the same exclusive lock as the write.
+    with open(ROOT / "data" / ".apply.lock", "a") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        try:
+            verified = C9S.verify_joint_handoff(
+                root=ROOT, fw=HERE, focal_path=FOCAL9, prep_path=PREP9,
+                country_aggregate_path=AGG, admin1_aggregate_path=ADM1_AGG9,
+                country_path=ROOT / "data" / "countries.json",
+                admin1_path=ROOT / "data" / "admin1.json",
+                run_date=CASCADE9_RUN_DATE, invoking_kind="country")
+            finals = verified["country_finals"]
+            focal_country = set(finals)
+            nc = sync("country", ROOT / "data" / "countries.json", finals, focal_country)
+        finally:
+            fcntl.flock(lf, fcntl.LOCK_UN)
+    print(f"synced countries={nc} admin1=0")
+    return 0
+
+
 def main():
-    if RERATE9 and not AGG.is_file():
-        raise SystemExit(f"missing required rerate aggregate: {AGG}")
-    agg = json.loads(AGG.read_text(encoding="utf-8"))
-    focal_doc = None
     if RERATE9:
-        C9Z.validate_frozen_marker(FROZEN9, FOCAL9, CASCADE9_RUN_DATE)
-        focal_doc = json.loads(FOCAL9.read_text(encoding="utf-8"))
-        finals = C9F.validate_aggregate(agg, focal_doc, "country", RERATE9_ID,
-                                        CASCADE9_RUN_DATE)
-        countries = json.loads((ROOT / "data" / "countries.json").read_text(encoding="utf-8"))
-        for (kind, rec_id), name in C9F.focal_typed_ids(focal_doc, "country").items():
-            C9F.require(rec_id in countries and countries[rec_id].get("name") == name,
-                        f"country focal/working name mismatch: {kind}:{rec_id}")
-        focal_country = {rec_id for _, rec_id in C9F.focal_typed_ids(focal_doc, "country")}
-        focal_admin1 = None
-    else:
-        finals = {}
-        for region, pu in agg.get("per_unit", {}).items():
+        return _main_cascade9()
+    agg = json.loads(AGG.read_text(encoding="utf-8"))
+    finals = {}
+    for region, pu in agg.get("per_unit", {}).items():
+        finals[pu["rec_id"]] = pu
+    # Historical append-mode calls remain historical-lane-only behavior.
+    for call in agg.get("calls", []) if isinstance(agg.get("calls"), list) else []:
+        for region, pu in (call.get("per_unit") or {}).items():
             finals[pu["rec_id"]] = pu
-        # Historical append-mode calls remain historical-lane-only behavior.
-        for call in agg.get("calls", []) if isinstance(agg.get("calls"), list) else []:
-            for region, pu in (call.get("per_unit") or {}).items():
-                finals[pu["rec_id"]] = pu
-        _fp = _focal_path()
-        focal_country = load_focal_ids(_fp, "country") if (RERATE8 or RERATE7) else None
-        focal_admin1 = load_focal_ids(_fp, "admin1") if (RERATE8 or RERATE7) else None
-    # Every aggregate/focal/input assertion above precedes lock/data writes.
+    _fp = _focal_path()
+    focal_country = load_focal_ids(_fp, "country") if (RERATE8 or RERATE7) else None
+    focal_admin1 = load_focal_ids(_fp, "admin1") if (RERATE8 or RERATE7) else None
     with open(ROOT / "data" / ".apply.lock", "w") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
         try:
             nc = sync("country", ROOT / "data" / "countries.json", finals, focal_country)
-            na = (0 if RERATE9 else
-                  sync("admin1", ROOT / "data" / "admin1.json", finals, focal_admin1))
+            na = sync("admin1", ROOT / "data" / "admin1.json", finals, focal_admin1)
         finally:
             fcntl.flock(lf, fcntl.LOCK_UN)
     print(f"synced countries={nc} admin1={na}")

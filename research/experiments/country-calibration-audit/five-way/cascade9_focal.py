@@ -18,6 +18,8 @@ FW_PREFIX = "research/experiments/country-calibration-audit/five-way/"
 TMP_DIR = HERE / "analysis" / "cascade9-prep"
 BASE = "c7b7c06f"
 DATA_PATHS = ("data/countries.json", "data/admin1.json")
+RERATE_SEED = 20261127
+RERATE_REPEATS = 2
 EXPECTED_BASELINE_MD5 = {
     "data/countries.json": "49755215faaa5637d663faf738802b38",
     "data/admin1.json": "d65b7832bc2ca5fc94f3b1882ec3154d",
@@ -460,45 +462,170 @@ def focal_typed_ids(doc, kind=None) -> dict[tuple[str, str], str]:
             result[key] = name
     return result
 
-def validate_aggregate(agg, focal_doc, kind: str, run_id: str, run_date: str):
-    """Validate all CASCADE-9 aggregate postconditions before any data write."""
+def cascade9_identity(frozen, focal_bytes: bytes, frozen_bytes: bytes,
+                     prep_bytes: bytes) -> dict:
+    """Bind an aggregate to the exact approved freeze and its input bytes."""
+    require(isinstance(frozen, dict), "frozen identity must be an object")
+    return {"baseline": frozen.get("baseline"),
+            "focal_sha256": sha256_bytes(focal_bytes),
+            "frozen_sha256": sha256_bytes(frozen_bytes),
+            "prep_sha256": sha256_bytes(prep_bytes),
+            "input_md5": frozen.get("working_md5"),
+            "input_sha256": frozen.get("working_sha256")}
+
+def _finite_number(value):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value))
+
+def expected_rerate_coverage(focal_doc, frozen, kind: str) -> dict:
+    """Recompute frozen focal regions, seeds, partners, and ordered coverage."""
+    require(kind in ("country", "admin1"), f"invalid rerate kind: {kind}")
+    require(isinstance(frozen, dict), "frozen snapshot must be an object")
+    result = {}
+    for (focal_kind, rid), name in focal_typed_ids(focal_doc, kind).items():
+        if kind == "country":
+            seed = frozen.get("countries", {}).get(rid)
+            require(_finite_number(seed), f"country focal seed absent from freeze: {rid}")
+            others = sorted((abs(value - seed), code)
+                            for code, value in frozen["countries"].items() if code != rid)
+            partners = [code for _, code in others[:3]]
+            region = rid
+        else:
+            ent = frozen.get("admin1", {}).get(rid)
+            require(isinstance(ent, dict), f"ADM1 focal absent from freeze: {rid}")
+            require(ent.get("name") == name, f"ADM1 focal/frozen name mismatch: {rid}")
+            seed = ent.get("prev_final")
+            require(_finite_number(seed), f"ADM1 focal seed absent from freeze: {rid}")
+            iso = ent.get("iso3")
+            require(isinstance(iso, str) and iso in frozen.get("countries", {}),
+                    f"ADM1 focal parent absent from freeze: {rid}")
+            siblings = sorted((abs(other["prev_final"] - seed), sid)
+                              for sid, other in frozen["admin1"].items()
+                              if sid != rid and other.get("iso3") == iso)
+            partners = [f"{iso}:country"] + [
+                "{}:{}".format(sid, frozen["admin1"][sid]["name"]) for _, sid in siblings[:2]]
+            region = f"{rid}:{name}"
+        result[rid] = {"kind": kind, "rec_id": rid, "name": name,
+                       "region": region, "seed": float(seed), "partners": partners}
+    return result
+
+def _alpha_for_update(update_number: int) -> float:
+    # Keep in lockstep with global_adm1_iterative.alpha_for_update.
+    if update_number <= 20:
+        return 0.20
+    if update_number <= 25:
+        return 0.08
+    return 0.05
+
+def validate_aggregate(agg, focal_doc, kind: str, run_id: str, run_date: str,
+                       frozen, identity):
+    """Derive acceptance from actual ordered OK pairs and frozen coverage."""
     validate_run_date(run_date)
+    require(kind in ("country", "admin1"), f"invalid aggregate kind: {kind}")
+    require(run_id == rerate_run_ids(run_date)[kind], "aggregate run ID/date mismatch")
     require(isinstance(agg, dict), "rerate aggregate must be an object")
     require(agg.get("run_id") == run_id,
             f"wrong {kind} aggregate run_id: {agg.get('run_id')} != {run_id}")
     require(agg.get("run_date") == run_date, "aggregate/frozen run_date mismatch")
+    require(agg.get("seed") == RERATE_SEED and agg.get("repeats") == RERATE_REPEATS,
+            "aggregate seed/repeats differ from frozen rerate semantics")
     require("stopped" in agg and agg.get("stopped") is None, "rerate stopped is not None")
     require(isinstance(agg.get("transport_failure"), int)
             and not isinstance(agg.get("transport_failure"), bool)
             and agg.get("transport_failure") == 0, "transport_failure must be integer zero")
     require(agg.get("rerate_uncovered") == [], "rerate_uncovered must be empty")
     require(not agg.get("calls"), "CASCADE-9 aggregate must not contain append calls")
+    require(isinstance(identity, dict) and isinstance(frozen, dict),
+            "frozen aggregate identity is required")
+    require(identity.get("baseline") == frozen.get("baseline")
+            and identity.get("input_md5") == frozen.get("working_md5")
+            and identity.get("input_sha256") == frozen.get("working_sha256"),
+            "aggregate identity does not match the frozen input")
+    for field in ("baseline", "focal_sha256", "frozen_sha256", "prep_sha256",
+                  "input_md5", "input_sha256"):
+        require(agg.get(field) == identity.get(field) and identity.get(field) is not None,
+                f"aggregate {field} does not match the exact freeze/input identity")
+    for field in ("focal_sha256", "frozen_sha256", "prep_sha256"):
+        require(isinstance(identity.get(field), str)
+                and re.fullmatch(r"[0-9a-f]{64}", identity[field]),
+                f"invalid aggregate identity hash: {field}")
     per_unit = agg.get("per_unit")
     require(isinstance(per_unit, dict), "aggregate per_unit must be an object")
-    expected = focal_typed_ids(focal_doc, kind)
+    expected = expected_rerate_coverage(focal_doc, frozen, kind)
     actual = {}
     for region, pu in per_unit.items():
         require(isinstance(pu, dict), f"non-object per_unit entry: {region}")
         pu_kind, rid = pu.get("kind"), pu.get("rec_id")
         require(pu_kind == kind and isinstance(rid, str) and rid,
                 f"out-of-scope/wrong-kind per_unit entry: {region}")
-        key = (pu_kind, rid)
-        require(key not in actual, f"duplicate per_unit rec_id: {kind}:{rid}")
-        actual[key] = pu
-    missing = sorted(expected.keys() - actual.keys())
-    extra = sorted(actual.keys() - expected.keys())
+        require(rid not in actual, f"duplicate per_unit rec_id: {kind}:{rid}")
+        actual[rid] = (region, pu)
+    missing = sorted(set(expected) - set(actual))
+    extra = sorted(set(actual) - set(expected))
     require(not missing and not extra,
             f"aggregate/focal coverage mismatch; missing={missing}, extra={extra}")
-    for key, name in expected.items():
-        pu = actual[key]
-        require(pu.get("fully_rerated") is True, f"focal not fully rerated: {key}")
-        require(not pu.get("name") or pu.get("name") == name,
-                f"aggregate/focal name mismatch: {key}")
-        for field in ("seed_previous_final", "rerate_final"):
-            value = pu.get(field)
-            require(isinstance(value, (int, float)) and not isinstance(value, bool)
-                    and math.isfinite(value), f"invalid {field} for {key}")
-    return {rid: actual[(kind, rid)] for kind, rid in expected}
+    iterations = agg.get("iterations")
+    require(isinstance(iterations, list), "aggregate iterations must be a list")
+    regions = {coverage["region"]: rid for rid, coverage in expected.items()}
+    require(len(regions) == len(expected), "duplicate expected focal region")
+    grouped = {rid: [] for rid in expected}
+    iteration_numbers = set()
+    for entry in iterations:
+        require(isinstance(entry, dict), "non-object aggregate iteration")
+        number = entry.get("iteration")
+        require(isinstance(number, int) and not isinstance(number, bool) and number > 0
+                and number not in iteration_numbers, "invalid/duplicate aggregate iteration number")
+        iteration_numbers.add(number)
+        region = entry.get("focal")
+        require(region in regions, f"out-of-scope iteration focal: {region}")
+        grouped[regions[region]].append(entry)
+    require(sorted(iteration_numbers) == list(range(1, len(iterations) + 1)),
+            "fresh CASCADE-9 aggregate iteration numbers are not contiguous")
+    for rid, coverage in expected.items():
+        region, pu = actual[rid]
+        require(region == coverage["region"] and pu.get("name") == coverage["name"],
+                f"aggregate focal identity/name mismatch: {kind}:{rid}")
+        seed = pu.get("seed_previous_final")
+        require(_finite_number(seed) and float(seed) == coverage["seed"],
+                f"aggregate/frozen seed mismatch: {kind}:{rid}")
+        entries = sorted(grouped[rid], key=lambda entry: entry["iteration"])
+        sequence = [(partner, repeat) for repeat in range(1, RERATE_REPEATS + 1)
+                    for partner in coverage["partners"]]
+        require(len(entries) == len(sequence), f"partial actual pair coverage: {kind}:{rid}")
+        score = coverage["seed"]
+        for update_number, (entry, (partner, repeat)) in enumerate(zip(entries, sequence), 1):
+            require(entry.get("status") == "ok",
+                    f"non-OK rating in supposedly complete coverage: {kind}:{rid}")
+            require(entry.get("partner") == partner and entry.get("repeat") == repeat,
+                    f"frozen partner/order mismatch: {kind}:{rid}")
+            require(entry.get("focal") == coverage["region"], "iteration focal identity mismatch")
+            a_region, b_region = entry.get("A_region"), entry.get("B_region")
+            require({a_region, b_region} == {coverage["region"], partner}
+                    and a_region != b_region, "iteration A/B regions do not match the scheduled pair")
+            require(_finite_number(entry.get("A_rating"))
+                    and _finite_number(entry.get("B_rating")), "OK pair lacks finite ratings")
+            rating = (entry["A_rating"] if a_region == coverage["region"]
+                      else entry["B_rating"])
+            alpha = _alpha_for_update(update_number)
+            new_score = (1 - alpha) * score + alpha * rating
+            update = entry.get("update")
+            require(isinstance(update, dict), "OK pair lacks its sequential update")
+            require(update.get("region") == coverage["region"]
+                    and update.get("update_number") == update_number
+                    and update.get("alpha") == alpha and update.get("rating") == rating
+                    and update.get("old_score") == score
+                    and update.get("new_score") == new_score,
+                    f"sequential ordered-alpha update mismatch: {kind}:{rid}")
+            score = new_score
+        expected_count = len(sequence)
+        require(pu.get("n_pairs_expected") == expected_count
+                and pu.get("n_pairs_completed") == expected_count
+                and pu.get("n_pairs_ok") == expected_count
+                and pu.get("fully_rerated") is True,
+                f"successful pair counts do not prove complete coverage: {kind}:{rid}")
+        require(_finite_number(pu.get("rerate_final")) and pu["rerate_final"] == score,
+                f"aggregate final is not derived from actual OK ratings: {kind}:{rid}")
+    return {rid: actual[rid][1] for rid in expected}
 
 def run(root=ROOT, fw=None, tmp_dir=TMP_DIR, commit=BASE, baseline_loader=None,
         expected_baseline_md5=EXPECTED_BASELINE_MD5, harness=None, ga=None,
