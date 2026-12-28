@@ -32,6 +32,34 @@ def _api_key() -> str:
     return KEY_FILE.read_text(encoding="utf-8").strip()
 
 
+def has_credential() -> bool:
+    """True when a provider credential is available (env or key file),
+    without materialising or logging it. Paid lanes fail fast on False
+    instead of issuing calls that surface as transport failures."""
+    try:
+        return bool(_api_key())
+    except Exception:
+        return False
+
+
+# CASCADE-9 bounded semantic-audit adapter: a tiny JSON verdict does not
+# need the 24,000-token generation lane (three CASCADE-8 audits truncated
+# at exactly 24,000 output tokens and were recorded malformed). The audit
+# lane uses 8,000 max tokens at low effort; callers add one bounded retry
+# on malformed/empty replies and fail closed on a required audit.
+AUDIT_MAX_TOKENS = 8000
+
+
+def call_chronology_audit(model_key: str, system_text: str, user_text: str) -> dict:
+    """Bounded modest-token adapter for the semantic chronology audit."""
+    return _call(SINGLE_MODELS[model_key], system_text, user_text,
+                 max_tokens=AUDIT_MAX_TOKENS, effort="low")
+
+
+# Alias kept discoverable for audit callers/tests.
+call_audit = call_chronology_audit
+
+
 def _call(model: str, system_text: str, user_text: str,
           max_tokens: int = MAX_TOKENS, effort: str = "low") -> dict:
     key = _api_key()

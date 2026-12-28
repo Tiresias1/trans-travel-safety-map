@@ -67,13 +67,20 @@ class _ProviderStub:
     def __enter__(self):
         def fake(_model, _system, user):
             self.calls.append(user)
-            return self.replies[min(len(self.calls) - 1, len(self.replies) - 1)]
+            r = self.replies[min(len(self.calls) - 1, len(self.replies) - 1)]
+            if isinstance(r, Exception):
+                raise r
+            return r
         self._orig = C.PM.call_v4_cascade
+        self._orig_audit = getattr(C.PM, "call_chronology_audit", None)
         C.PM.call_v4_cascade = fake
+        C.PM.call_chronology_audit = fake
         return self
 
     def __exit__(self, *exc):
         C.PM.call_v4_cascade = self._orig
+        if self._orig_audit is not None:
+            C.PM.call_chronology_audit = self._orig_audit
         return False
 
 
@@ -353,15 +360,23 @@ class TestCascadeChronology(unittest.TestCase):
         self.assertEqual(info["status"], "ok")
         self.assertEqual(info["n_blocking"], 0)
         costs2, info2 = [], {}
-        with _ProviderStub([_stub_reply("not json at all {broken")]):
+        with _ProviderStub([_stub_reply("not json at all {broken")]) as pv2:
             vs2 = C.chronology_audit_violations(
                 out, rec, costs2.append, info2)
         self.assertEqual(vs2, [])
         self.assertEqual(info2["status"], "malformed_reply")
-        # charged before parsing
-        self.assertEqual(costs2, [Decimal("0.001")])
+        # CASCADE-9: recorded non-clean audit_status + ONE bounded retry,
+        # both attempts charged before parsing.
+        self.assertEqual(info2["audit_status"], "malformed_reply")
+        self.assertEqual(info2["attempts"], 2)
+        self.assertEqual(len(pv2.calls), 2)
+        self.assertEqual(costs2, [Decimal("0.001"), Decimal("0.001")])
 
-    def test_16_blocking_audit_violation_routes_to_retry(self):
+    def test_16_blocking_audit_violation_retry_reaudited_no_write(self):
+        # CASCADE-9 corrected expectation: audit blocking -> grounding retry
+        # returns the SAME violating dossier -> re-audit still blocking ->
+        # NO write (retry budget spent). The CASCADE-8 assertion (written)
+        # confirmed the missing re-audit; it is replaced, not weakened.
         quote = ("the council denied an injunction on 28 August 2023, a day "
                  "after the statute took effect.")
         rec = _rec(_src("Transgender policy: " + quote))
@@ -375,7 +390,7 @@ class TestCascadeChronology(unittest.TestCase):
         countries = {"rid8": dict(rec)}
         with _ProviderStub([
                 _stub_reply(clean_json), _stub_reply(audit_json),
-                _stub_reply(clean_json)]) as pv, \
+                _stub_reply(clean_json), _stub_reply(audit_json)]) as pv, \
                 _Patch(FORCED_SUFFIX="cascade8",
                        FORCED_MAX_USD=Decimal("10"),
                        CASCADE3=False, CASCADE4=False, CASCADE5=False,
@@ -388,17 +403,23 @@ class TestCascadeChronology(unittest.TestCase):
                            (kind, rid, out))):
             e, total = C.process_record(rec, "country", "rid8", _entry(),
                                         countries, {}, Decimal("0"))
-        self.assertEqual(len(pv.calls), 3)
+        self.assertEqual(len(pv.calls), 4)
         self.assertIn("Audit the DOSSIER", pv.calls[1])
         self.assertIn("GROUNDING CORRECTION", pv.calls[2])
+        self.assertIn("Audit the DOSSIER", pv.calls[3])  # re-audit
         self.assertEqual(e["chronology_retry"]["trigger"],
                          "chronology_audit")
         self.assertEqual(e["chronology_audit"]["n_blocking"], 1)
-        self.assertEqual(e["status"], "written")
-        self.assertEqual(len(writes), 1)
-        self.assertEqual(total, Decimal("0.003"))
+        self.assertEqual(e["chronology_audit_reaudit"]["n_blocking"], 1)
+        self.assertEqual(e["status"], "rejected")
+        self.assertEqual(e["stage"], "chronology_audit")
+        self.assertTrue(any(str(p).startswith("stage1_chronology_audit:")
+                            for p in e["problems"]), e["problems"])
+        self.assertEqual(writes, [])
+        # gen + audit + retry-gen + re-audit, each $0.001 accounted
+        self.assertEqual(total, Decimal("0.004"))
         self.assertEqual(Decimal(e["chronology_audit_cost_usd"]),
-                         Decimal("0.001"))
+                         Decimal("0.002"))
         self.assertEqual(Decimal(e["chronology_retry_cost_usd"]),
                          Decimal("0.001"))
 

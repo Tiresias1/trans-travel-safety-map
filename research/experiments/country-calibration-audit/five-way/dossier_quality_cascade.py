@@ -174,15 +174,45 @@ CASCADE8_MAX_USD = Decimal(os.environ.get(
     "CASCADE8_MAX_USD",
     os.environ.get("CASCADE7_MAX_USD", os.environ.get("CASCADE6_MAX_USD", "10"))))
 CASCADE8_FORCED = HERE / "research" / "cascade8-forced-inclusion.json"
-# Active forced-inclusion lane (None when none of CASCADE6..8 is set).
+# CASCADE-9 (fail-closed semantic chronology audit lane): same generalized
+# forced-lane machinery as CASCADE-8 (deterministic chronology gate +
+# bounded grounding retry + semantic audit), with the audit/retry fail-open
+# defects fixed: a blocking audit violation whose grounding retry fails
+# (transport / unknown charge / no-JSON) can never write the pre-retry
+# output, retry output is re-audited within the same attempt budget, a
+# required audit that is malformed/transport/unknown-charge after one
+# bounded retry is non-clean and never writes, the audit uses the bounded
+# call_chronology_audit adapter (not the 24k generation lane), and ADM1
+# audit verification includes chronology_parent_context(parent). CASCADE9
+# takes precedence over CASCADE8..2; scope is read from
+# research/cascade9-forced-inclusion.json at runtime (no hard-coded unit
+# lists; Missouri appears only as a test/control fixture, never here).
+# Own run dir/manifests/date; CASCADE-8 artifacts are untouched. The
+# forced list itself is populated by a later adjudication stage -- this
+# stage only defines the lane constants.
+CASCADE9 = os.environ.get("CASCADE9") == "1"
+CASCADE9_MAX_USD = Decimal(os.environ.get(
+    "CASCADE9_MAX_USD",
+    os.environ.get("CASCADE8_MAX_USD",
+                   os.environ.get("CASCADE7_MAX_USD",
+                                  os.environ.get("CASCADE6_MAX_USD", "10")))))
+CASCADE9_FORCED = HERE / "research" / "cascade9-forced-inclusion.json"
+# Active forced-inclusion lane (None when none of CASCADE6..9 is set).
 # FORCED mirrors the CASCADE6 name for the lane.
-FORCED_SUFFIX = ("cascade8" if CASCADE8 else
+FORCED_SUFFIX = ("cascade9" if CASCADE9 else
+                 "cascade8" if CASCADE8 else
                  "cascade7" if CASCADE7 else
                  "cascade6" if CASCADE6 else None)
-FORCED = (CASCADE8_FORCED if CASCADE8 else
+FORCED = (CASCADE9_FORCED if CASCADE9 else
+          CASCADE8_FORCED if CASCADE8 else
           CASCADE7_FORCED if CASCADE7 else CASCADE6_FORCED)
-FORCED_MAX_USD = (CASCADE8_MAX_USD if CASCADE8 else
+FORCED_MAX_USD = (CASCADE9_MAX_USD if CASCADE9 else
+                  CASCADE8_MAX_USD if CASCADE8 else
                   CASCADE7_MAX_USD if CASCADE7 else CASCADE6_MAX_USD)
+# CASCADE-9 is the audit-required lane: a non-ok audit status (malformed /
+# transport / unknown charge, after the bounded audit retry) blocks the
+# write. Earlier forced lanes keep their historical advisory behaviour.
+AUDIT_REQUIRED = CASCADE9
 # Legacy CASCADE6_* aliases keep referring to the CASCADE-6 lane even
 # under CASCADE7 (tests/imports), so they are NOT rebound to FORCED.
 CASCADE6_FORCED = CASCADE6_FORCED
@@ -203,12 +233,13 @@ _CASCADE5_PROBLEM_CLASSES = (
 _CASCADE5_BLIND_STAGES = ("blind_gate", "blind_gate_repair_failed",
                           "blind_gate_post_repair")
 _RUN_DATES = {"cascade6": "20261225", "cascade7": "20261226",
-              "cascade8": "20261228"}
+              "cascade8": "20261228", "cascade9": "20261229"}
 def _run_id(suffix):
     _date = _RUN_DATES.get(suffix, "20261130")
     return (f"dossier-quality-cascade-adm1-{suffix}-{_date}" if _ADM1
             else f"dossier-quality-cascade-{suffix}-{_date}")
-RUN_ID = (_run_id("cascade8") if CASCADE8 else
+RUN_ID = (_run_id("cascade9") if CASCADE9 else
+          _run_id("cascade8") if CASCADE8 else
           _run_id("cascade7") if CASCADE7 else
           _run_id("cascade6") if CASCADE6 else
           _run_id("cascade5") if CASCADE5 else
@@ -227,6 +258,7 @@ def _manifest_name(suffix):
     return (f"dossier-quality-manifest-adm1-{suffix}.json" if _ADM1
             else f"dossier-quality-manifest-{suffix}.json")
 MANIFEST = HERE / "research" / (
+    _manifest_name("cascade9") if CASCADE9 else
     _manifest_name("cascade8") if CASCADE8 else
     _manifest_name("cascade7") if CASCADE7 else
     _manifest_name("cascade6") if CASCADE6 else
@@ -608,8 +640,10 @@ def derive_blind_source_summaries(rec, add_cost):
 # The deterministic gate (consolidate_record.chronology_grounding_problems)
 # cannot see subject linkage or report-date semantics (the Missouri ordering/
 # attribution class). This cheap-model audit is the safety net: it reads the
-# visible prose against the SAME numbered retained source inventory the writer
-# saw and returns JSON violations with verbatim quotes. A violation counts as
+# visible prose against the numbered retained source inventory (record kept
+# sources plus, for ADM1, the parent context the deterministic gate
+# accepts -- chronology_parent_context(parent)) and returns JSON
+# violations with verbatim quotes. A violation counts as
 # BLOCKING only when it quotes the conflicting source verbatim (and its dossier
 # quote appears verbatim in the prose); everything else is logged for review.
 # Paid calls happen ONLY when this function is explicitly invoked (regen lanes /
@@ -638,22 +672,55 @@ def _audit_norm(text):
     return re.sub(r"\s+", " ", t).strip().lower()
 
 
-def _chronology_inventory(rec):
-    """The writer-visible numbered source inventory (same screen as
-    build_user: relevant_claims kept sources, full claims) for the audit."""
+def _chronology_inventory(rec, parent_ctx=""):
+    """The numbered source inventory the audit verifies against: the
+    writer-visible kept sources (same screen as build_user:
+    relevant_claims kept sources, full claims) for the record, plus --
+    for ADM1 records -- the parent context the deterministic gate and
+    writer context accept (chronology_parent_context(parent): parent
+    prose + parent source inventory) appended as further numbered
+    entries, so an audit source_quote citing parent-supported text
+    verifies exactly as a record-source quote does. `parent_ctx` is
+    the parent-context *text* (or, defensively, a parent record dict);
+    empty for country records."""
+    if isinstance(parent_ctx, dict):
+        parent_ctx = CR.chronology_parent_context(parent_ctx)
     kept, _dropped = CR.relevant_claims(rec or {})
     lines, texts = [], []
-    for i, s in enumerate(kept):
+
+    def _add(label, body, verify_text):
+        lines.append(f"[{len(lines)}] {label} {body}".rstrip())
+        texts.append(verify_text)
+
+    for s in kept:
         if isinstance(s, dict):
             claim = s.get("summary") or s.get("title") or ""
-            lines.append(f"[{i}] ({s.get('url','')}; published "
-                         f"{s.get('published') or 'unknown'}) {claim}")
-            texts.append(" ".join(str(s.get(f) or "") for f in
-                                  ("url", "published", "title", "summary")))
+            _add(f"({s.get('url','')}; published "
+                 f"{s.get('published') or 'unknown'})", claim,
+                 " ".join(str(s.get(f) or "") for f in
+                          ("url", "published", "title", "summary")))
         else:
-            lines.append(f"[{i}] {s}")
-            texts.append(str(s))
+            _add("", str(s), str(s))
+    if parent_ctx:
+        _add("(parent context)", str(parent_ctx), str(parent_ctx))
     return lines, texts
+
+
+def audit_status_category(info):
+    """Coarse category of an audit info dict's recorded status:
+    'ok' | 'malformed_reply' | 'transport_failure' | 'unknown_charge'.
+    Used by fail-closed callers (CASCADE9 lane, chronology sweep) so a
+    non-ok audit is never silently read as clean."""
+    st = str((info or {}).get("status") or "")
+    if st == "ok":
+        return "ok"
+    if st.startswith("transport_failure"):
+        return "transport_failure"
+    if st == "unknown_charge":
+        return "unknown_charge"
+    if st:
+        return "malformed_reply"
+    return "malformed_reply"
 
 
 def _accept_chronology_audit(entries, source_texts, prose_text):
@@ -696,61 +763,101 @@ def _accept_chronology_audit(entries, source_texts, prose_text):
     return out
 
 
-def chronology_audit_violations(out, rec, add_cost, info=None):
-    """CASCADE-8 semantic chronology audit (cheap model, PAID).
+def chronology_audit_violations(out, rec, add_cost, info=None,
+                                parent_ctx=""):
+    """CASCADE semantic chronology audit (cheap model, PAID).
 
-    One PM.call_v4_cascade ("mimo") call over the record's visible prose and
-    the numbered retained source inventory; returns accepted violation dicts
+    One PM.call_chronology_audit ("mimo", bounded 8,000-token low-effort
+    adapter -- NOT the 24,000-token generation lane, whose truncation at the
+    cap produced CASCADE-8 malformed audits) call over the record's visible
+    prose and the numbered source inventory (record kept sources plus, for
+    ADM1, the chronology_parent_context(parent) text appended as a further
+    numbered entry -- matching the deterministic gate/writer context as
+    closely as the audit inventory can). Returns accepted violation dicts
     (each with `blocking`). `add_cost(Decimal)` is called immediately after
-    the provider call returns (before any parsing, same as the other paid
-    lanes). Non-blocking outcomes (transport failure, unknown charge,
-    malformed reply) are recorded in `info` and return [] -- never crash, never
-    block a write. Callers route blocking violations to the bounded grounding
-    retry; low-confidence entries are logged and never block."""
+    each provider call returns (before any parsing, same as the other paid
+    lanes); every attempt's cost is accounted, including malformed replies.
+    One bounded retry on a malformed/empty audit reply only (never on a
+    transport failure or unknown charge, where the charge state is
+    unknown). `info` always records `audit_status` (ok / malformed_reply /
+    transport_failure / unknown_charge), the last attempt's `status`/
+    `usage`, `attempts`, and COST total for the audit. Non-ok outcomes
+    return [] (never crash); whether a non-ok audit blocks a write is the
+    CALLER's decision -- audit-required lanes (CASCADE9) MUST treat any
+    non-ok audit_status as non-clean (fail closed), and the chronology
+    sweep reports/exits nonzero on it. Callers route blocking violations
+    to the bounded grounding retry; low-confidence entries are logged and
+    never block."""
     if info is None:
         info = {}
-    kept_lines, source_texts = _chronology_inventory(rec)
+    kept_lines, source_texts = _chronology_inventory(rec, parent_ctx)
     prose = _audit_norm(CR._chrono_norm_text(" \n ".join(
         str(out.get(k) or "") for k in VISIBLE_FIELDS)))
     user = (f"{_CHRONOLOGY_AUDIT_PROMPT}\n\nDOSSIER PROSE:\n{prose}\n\n"
             f"SOURCE INVENTORY:\n" + "\n".join(kept_lines))
-    try:
-        res = PM.call_v4_cascade("mimo", _CHRONOLOGY_AUDIT_SYSTEM, user)
-    except Exception as ex:
-        info.update(status=f"transport_failure:{type(ex).__name__}",
-                    reason=str(ex)[:300])
-        return []
-    usage = res.get("usage") or {}
-    if usage.get("cost_usd") is None:
-        info.update(status="unknown_charge", usage=usage)
-        return []
-    add_cost(Decimal(str(usage["cost_usd"])))  # account before parsing
-    info["usage"] = usage
-    try:
-        raw = json.loads(res["raw_response"])
-        content = ((raw.get("choices") or [{}])[0].get("message") or {}
-                   ).get("content") or ""
-    except Exception:
-        info["status"] = "malformed_reply"
-        return []
-    parsed = None
-    try:
-        parsed = json.loads(content)
-    except Exception:
-        m = re.search(r"\{.*\}", content, re.S)
-        if m:
+    total_cost = Decimal("0")
+    usages = []
+    attempts = 0
+    # Bounded: initial attempt + ONE retry on malformed/empty only.
+    for attempt in (1, 2):
+        attempts = attempt
+        try:
+            res = PM.call_chronology_audit("mimo",
+                                           _CHRONOLOGY_AUDIT_SYSTEM, user)
+        except Exception as ex:
+            info.update(status=f"transport_failure:{type(ex).__name__}",
+                        audit_status="transport_failure",
+                        attempts=attempts,
+                        cost_usd=str(total_cost),
+                        reason=str(ex)[:300])
+            return []
+        usage = res.get("usage") or {}
+        usages.append(usage)
+        if usage.get("cost_usd") is None:
+            info.update(status="unknown_charge",
+                        audit_status="unknown_charge",
+                        attempts=attempts,
+                        cost_usd=str(total_cost), usage=usage)
+            return []
+        add_cost(Decimal(str(usage["cost_usd"])))  # before parsing
+        total_cost += Decimal(str(usage["cost_usd"]))
+        parsed = None
+        try:
+            raw = json.loads(res["raw_response"])
+            content = ((raw.get("choices") or [{}])[0].get("message") or {}
+                       ).get("content") or ""
+        except Exception:
+            content = ""
+        if content:
             try:
-                parsed = json.loads(m.group(0))
+                parsed = json.loads(content)
             except Exception:
-                parsed = None
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("violations"), list):
-        info["status"] = "malformed_reply"
-        return []
-    violations = _accept_chronology_audit(parsed["violations"], source_texts, prose)
-    info["status"] = "ok"
-    info["n_violations"] = len(violations)
-    info["n_blocking"] = sum(1 for v in violations if v.get("blocking"))
-    return violations
+                m = re.search(r"\{.*\}", content, re.S)
+                if m:
+                    try:
+                        parsed = json.loads(m.group(0))
+                    except Exception:
+                        parsed = None
+        if isinstance(parsed, dict) and isinstance(parsed.get("violations"), list):
+            violations = _accept_chronology_audit(
+                parsed["violations"], source_texts, prose)
+            info["usage"] = usage
+            info.update(status="ok", audit_status="ok",
+                        attempts=attempts, cost_usd=str(total_cost))
+            info["n_violations"] = len(violations)
+            info["n_blocking"] = sum(1 for v in violations if v.get("blocking"))
+            if attempts > 1:
+                info["retried"] = True
+            return violations
+        # malformed/empty reply: one bounded retry, then non-clean.
+        info.update(status="malformed_reply", usage=usage)
+        if attempt == 2:
+            info.update(audit_status="malformed_reply",
+                        attempts=attempts, cost_usd=str(total_cost))
+            return []
+    info.update(audit_status="malformed_reply", attempts=attempts,
+                cost_usd=str(total_cost))
+    return []
 
 
 def build_grounding_correction(problems, violations=()):
@@ -1271,6 +1378,20 @@ def process_record(rec, kind, rec_id, entry_sweep, countries, admin1, total):
                     # conflicting source verbatim and the dossier quote is
                     # verbatim in the prose; anything else is logged on the
                     # manifest entry and never blocks a write.
+                    # CASCADE-9 fail-closed hardening: (a) the audit
+                    # inventory includes chronology_parent_context(parent)
+                    # for ADM1; (b) a blocking violation routes to the
+                    # bounded grounding retry, and if that retry returns
+                    # None (transport / unknown charge / no-JSON) the
+                    # record is rejected with problems+stage set so the
+                    # ORIGINAL (just-flagged) output can never reach
+                    # apply_write; (c) retry output is RE-AUDITED within
+                    # the same bounded total-attempt budget -- still
+                    # blocking => reject with no write; (d) in an
+                    # audit-required lane (AUDIT_REQUIRED / CASCADE9) a
+                    # non-ok audit (malformed/transport/unknown charge
+                    # after the bounded audit retry) is non-clean and
+                    # never writes.
                     audit_info = {}
 
                     def _aacc(_c, _e=e):
@@ -1280,25 +1401,78 @@ def process_record(rec, kind, rec_id, entry_sweep, countries, admin1, total):
                             Decimal(_e.get("chronology_audit_cost_usd", "0"))
                             + _c)
                     violations = chronology_audit_violations(
-                        out, rec, _aacc, audit_info)
+                        out, rec, _aacc, audit_info, parent_ctx)
                     e["chronology_audit"] = audit_info
                     if violations:
                         e["chronology_audit_violations"] = violations
                     blocking = [v for v in violations if v.get("blocking")]
-                    if blocking:
+                    if AUDIT_REQUIRED and audit_status_category(
+                            audit_info) != "ok":
+                        problems = [
+                            "stage1_chronology_audit:"
+                            f"audit_nonclean:{audit_status_category(audit_info)}"]
+                        stage = "chronology_audit"
+                    elif blocking:
                         if not chronology_retried:
                             out_r, content_r, total = grounding_retry_call(
                                 user, rec, parent_ctx, [], blocking, e, total)
                             chronology_retried = True
                             e.setdefault("chronology_retry", {})["trigger"] = \
                                 "chronology_audit"
-                            if out_r is not None:
+                            if out_r is None:
+                                # Fail closed: the retry failed (transport,
+                                # unknown charge, or no-JSON). The
+                                # pre-retry output was just called blocking
+                                # by a verified audit; it must NEVER reach
+                                # apply_write. Non-empty problems + stage
+                                # route it to persist_rejected below.
+                                problems = [
+                                    "stage1_chronology_audit:"
+                                    f"retry_failed:{e.get('chronology_retry_status', 'no_output')}"
+                                ] + [
+                                    f"stage1_chronology_audit:{v.get('kind')}: "
+                                    f"dossier quote '{v.get('quote')}' vs source "
+                                    f"quote '{v.get('source_quote')}'"
+                                    for v in blocking]
+                                stage = "chronology_audit"
+                                if content_r:
+                                    content = content_r
+                            else:
                                 out = out_r
                                 problems = pre_gate_problems(
                                     out, rec, parent_ctx)
                                 stage = "pre_gate"
-                            elif content_r:
-                                content = content_r
+                                if not problems:
+                                    # Re-audit the retry output within the
+                                    # same bounded total-attempt budget
+                                    # (retry budget is now spent): still
+                                    # blocking, or a non-ok required
+                                    # audit, rejects with no write.
+                                    reaudit_info = {}
+                                    reaudit = chronology_audit_violations(
+                                        out, rec, _aacc, reaudit_info,
+                                        parent_ctx)
+                                    e["chronology_audit_reaudit"] = reaudit_info
+                                    if reaudit:
+                                        e.setdefault(
+                                            "chronology_audit_violations",
+                                            []).extend(reaudit)
+                                    re_blocking = [v for v in reaudit
+                                                   if v.get("blocking")]
+                                    if re_blocking:
+                                        problems = [
+                                            f"stage1_chronology_audit:{v.get('kind')}: "
+                                            f"dossier quote '{v.get('quote')}' vs source "
+                                            f"quote '{v.get('source_quote')}'"
+                                            for v in re_blocking]
+                                        stage = "chronology_audit"
+                                    elif AUDIT_REQUIRED and \
+                                            audit_status_category(
+                                                reaudit_info) != "ok":
+                                        problems = [
+                                            "stage1_chronology_audit:"
+                                            f"audit_nonclean:{audit_status_category(reaudit_info)}"]
+                                        stage = "chronology_audit"
                         else:
                             # retry budget spent: a blocking audit finding
                             # after the deterministic retry is a gap, never a

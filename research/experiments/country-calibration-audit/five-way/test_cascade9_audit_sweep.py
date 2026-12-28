@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""Offline CASCADE-9 tests: fail-closed semantic chronology audit + safe
+corpus sweep. Stubs only; no network/credentials/data writes. Missouri-
+shaped fixtures are TEST/CONTROL only (no production special-casing).
+Run: OPENROUTER_KEY=dummy python3 -m pytest test_cascade9_audit_sweep.py -q
+"""
+from __future__ import annotations
+import json, sys, unittest
+from decimal import Decimal
+from pathlib import Path
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parents[3] / "tools"))
+import dossier_quality_cascade as C
+import consolidate_record as CR
+import chronology_sweep as S
+import provider_models as PM
+
+def _src(summary, url="https://example.org/a", published=None, title="Report"):
+    d = {"url": url, "title": title, "summary": summary}
+    if published is not None: d["published"] = published
+    return d
+
+def _rec(*sources, name="Testland Province", iso3="TST", rid="rid9"):
+    return {"name": name, "iso3": iso3, "rec_id": rid, "sources": list(sources)}
+
+def _out(summary="", **kw):
+    base = {
+        "summary": summary or "<p>Transgender policy is otherwise unremarkable.</p>",
+        "tangentialFactors": "<p>Regional context without dated claims.</p>",
+        "localsOnly": "<p>Local practice without dated claims.</p>",
+        "outOfScopeNotes": "<p>No conflicting dates noted.</p>",
+        "blindSummary": "<p>A regional rule applies to visitors.</p>",
+        "blindTangential": "<p>Regional context for visitors.</p>",
+        "blindLocalsOnly": "<p>Local practice for visitors.</p>",
+        "blindOutOfScope": "<p>No conflicting dates noted.</p>",
+    }; base.update(kw); return base
+
+def _stub(content, cost="0.001"):
+    return {"raw_response": json.dumps({"choices": [{"message": {"content": content}}]}),
+            "usage": {"cost_usd": cost, "input_tokens": 1, "output_tokens": 1}}
+
+def _entry(): return {"verdict": "genuine", "parsed": {"confidence": 0.9}}
+
+class _Patch:
+    def __init__(self, **kw): self.kw = kw; self._orig = {}
+    def __enter__(self):
+        for k, v in self.kw.items(): self._orig[k] = getattr(C, k); setattr(C, k, v)
+        return self
+    def __exit__(self, *exc):
+        for k, v in self._orig.items(): setattr(C, k, v)
+        return False
+
+class _Provider:
+    def __init__(self, replies): self.replies = list(replies); self.calls = []; self.kinds = []
+    def _fake(self, kind):
+        def fn(_m, _s, user):
+            self.calls.append(user); self.kinds.append(kind)
+            r = self.replies[min(len(self.calls)-1, len(self.replies)-1)]
+            if isinstance(r, Exception): raise r
+            return r
+        return fn
+    def __enter__(self):
+        self._og = C.PM.call_v4_cascade; self._oa = C.PM.call_chronology_audit
+        C.PM.call_v4_cascade = self._fake("gen"); C.PM.call_chronology_audit = self._fake("audit")
+        return self
+    def __exit__(self, *exc):
+        C.PM.call_v4_cascade = self._og; C.PM.call_chronology_audit = self._oa; return False
+
+_QUOTE = ("A judge denied a preliminary injunction on 29 August 2023, so "
+          "the statute took effect on schedule.")
+_MO_REC = _rec(
+    _src("Transgender care: PBS NewsHour report (29 August 2023, St Louis): the Act took effect 28 August 2023."),
+    _src("Transgender care: trial ruling on 25 November 2024 upheld the law; counsel said they would appeal."),
+    _src("Transgender care: state supreme court affirmed on 13 January 2026."),
+    name="Control Province", iso3="CTL", rid="MOCTL9")
+_MO_OUT = _out("<p>Transgender care policy: the Act took effect on 28 August 2023. "
+               + _QUOTE + " After the 13 January 2026 affirmance, counsel said they would appeal.</p>")
+_AUDIT_MO = json.dumps({"violations": [{"field": "summary", "quote": _QUOTE,
+    "source_index": 0, "source_quote": "the Act took effect 28 August 2023",
+    "kind": "ordering_inverted"}]})
+
+def _forced_env():
+    return dict(FORCED_SUFFIX="cascade9", AUDIT_REQUIRED=True,
+                FORCED_MAX_USD=Decimal("10"), CASCADE3=False, CASCADE4=False,
+                CASCADE5=False, CASCADE6=False, CASCADE7=False, CASCADE8=False,
+                CASCADE9=True,
+                derive_blind_source_summaries=lambda r, acc: (["A regional source summary without names."], {"status": "ok"}),
+                check_blind_problems=lambda out, kind, rid: [])
+
+def _run_admin1(replies, out_json=None):
+    writes = []
+    rec = dict(_MO_REC)
+    parent = {"name": "Control Country", "iso3": "CTL",
+              "summary": "<p>National framework.</p>",
+              "sources": [_src("National law took effect 28 August 2023.")]}
+    countries = {"CTL": parent}; admin1 = {"MOCTL9": dict(rec)}
+    env = _forced_env()
+    env["apply_write"] = lambda kind, rid, out: writes.append((kind, rid, out))
+    if out_json is None: out_json = json.dumps(_MO_OUT)
+    with _Provider([_stub(out_json)] if replies is None else replies) as pv, _Patch(**env):
+        e, total = C.process_record(rec, "admin1", "MOCTL9", _entry(), countries, admin1, Decimal("0"))
+    return e, total, writes, pv
+
+class TestFailedRetryNoWrite(unittest.TestCase):
+    def test_a_retry_transport_failure_no_write(self):
+        e, total, writes, pv = _run_admin1([_stub(json.dumps(_MO_OUT)), _stub(_AUDIT_MO), RuntimeError("boom")])
+        self.assertEqual(writes, []); self.assertEqual(e["status"], "rejected")
+        self.assertEqual(e["stage"], "chronology_audit"); self.assertTrue(e["problems"])
+        self.assertTrue(any("retry_failed" in str(p) for p in e["problems"]), e["problems"])
+        self.assertEqual(e["chronology_retry"]["trigger"], "chronology_audit")
+        self.assertEqual(len(pv.calls), 3)
+    def test_b_retry_no_json_no_write(self):
+        e, total, writes, pv = _run_admin1([_stub(json.dumps(_MO_OUT)), _stub(_AUDIT_MO), _stub("not json {broken")])
+        self.assertEqual(writes, []); self.assertEqual(e["status"], "rejected")
+        self.assertEqual(e["stage"], "chronology_audit")
+        self.assertTrue(any("retry_failed" in str(p) for p in e["problems"]), e["problems"])
+    def test_c_retry_unknown_charge_no_write(self):
+        unk = {"raw_response": "{}", "usage": {"input_tokens": 1}}
+        e, total, writes, pv = _run_admin1([_stub(json.dumps(_MO_OUT)), _stub(_AUDIT_MO), unk])
+        self.assertEqual(writes, []); self.assertEqual(e["status"], "rejected")
+        self.assertEqual(e["stage"], "chronology_audit")
+        self.assertTrue(any("unknown_charge" in str(p) for p in e["problems"]), e["problems"])
+    def test_d_same_violation_retry_reaudited_no_write(self):
+        e, total, writes, pv = _run_admin1([_stub(json.dumps(_MO_OUT)), _stub(_AUDIT_MO), _stub(json.dumps(_MO_OUT)), _stub(_AUDIT_MO)])
+        self.assertEqual(writes, []); self.assertEqual(e["status"], "rejected")
+        self.assertEqual(e["stage"], "chronology_audit")
+        self.assertEqual(e["chronology_audit_reaudit"]["n_blocking"], 1)
+        self.assertEqual(len(pv.calls), 4); self.assertEqual(pv.kinds, ["gen", "audit", "gen", "audit"])
+    def test_d2_clean_retry_reaudited_writes(self):
+        clean = _out("<p>Transgender policy is otherwise unremarkable.</p>")
+        e, total, writes, pv = _run_admin1([_stub(json.dumps(_MO_OUT)), _stub(_AUDIT_MO), _stub(json.dumps(clean)), _stub('{"violations": []}')])
+        self.assertEqual(e["status"], "written"); self.assertEqual(len(writes), 1)
+        self.assertEqual(pv.kinds, ["gen", "audit", "gen", "audit"])
+
+class TestMalformedAuditFailClosed(unittest.TestCase):
+    def test_e_malformed_audit_required_lane_no_write(self):
+        clean = _out("<p>Transgender policy is otherwise unremarkable.</p>")
+        e, total, writes, pv = _run_admin1([_stub(json.dumps(clean)), _stub('truncated {"violations": ['), _stub("still truncated {")])
+        self.assertEqual(writes, []); self.assertEqual(e["status"], "rejected")
+        self.assertEqual(e["stage"], "chronology_audit")
+        self.assertTrue(any("malformed_reply" in str(p) for p in e["problems"]), e["problems"])
+        self.assertEqual(e["chronology_audit"]["audit_status"], "malformed_reply")
+        self.assertEqual(e["chronology_audit"]["attempts"], 2)
+        self.assertEqual(Decimal(e["chronology_audit_cost_usd"]), Decimal("0.002"))
+    def test_f_transport_audit_required_lane_no_write(self):
+        clean = _out("<p>Transgender policy is otherwise unremarkable.</p>")
+        e, total, writes, pv = _run_admin1([_stub(json.dumps(clean)), RuntimeError("down")])
+        self.assertEqual(writes, []); self.assertEqual(e["status"], "rejected")
+        self.assertTrue(any("transport_failure" in str(p) for p in e["problems"]), e["problems"])
+        self.assertEqual(e["chronology_audit"]["audit_status"], "transport_failure")
+    def test_g_malformed_then_ok_audit_recovers_and_writes(self):
+        clean = _out("<p>Transgender policy is otherwise unremarkable.</p>")
+        e, total, writes, pv = _run_admin1([_stub(json.dumps(clean)), _stub("truncated {"), _stub('{"violations": []}')])
+        self.assertEqual(e["status"], "written"); self.assertEqual(len(writes), 1)
+        self.assertEqual(e["chronology_audit"]["audit_status"], "ok")
+        self.assertEqual(e["chronology_audit"]["attempts"], 2)
+        self.assertEqual(Decimal(e["chronology_audit_cost_usd"]), Decimal("0.002"))
+    def test_h_audit_uses_bounded_adapter_not_generation_lane(self):
+        used = []
+        orig = C.PM.call_chronology_audit; origg = C.PM.call_v4_cascade
+        C.PM.call_chronology_audit = lambda m, s, u: (used.append("audit"), _stub('{"violations": []}'))[1]
+        C.PM.call_v4_cascade = lambda m, s, u: (used.append("gen"), _stub('{"violations": []}'))[1]
+        try:
+            costs, info = [], {}
+            vs = C.chronology_audit_violations(_MO_OUT, _MO_REC, costs.append, info)
+        finally:
+            C.PM.call_chronology_audit = orig; C.PM.call_v4_cascade = origg
+        self.assertEqual(used, ["audit"]); self.assertEqual(vs, [])
+        self.assertLessEqual(PM.AUDIT_MAX_TOKENS, 8000)
+        self.assertLess(PM.AUDIT_MAX_TOKENS, PM.CASCADE_MAX_TOKENS)
+
+class TestParentContextAudit(unittest.TestCase):
+    def test_i_parent_supported_date_not_blocked(self):
+        child = _rec(_src("Transgender provincial rules follow the national framework."),
+                     name="Child Province", iso3="CTL", rid="child9")
+        parent = {"summary": "Transgender national law took effect on 3 March 2020.",
+                  "sources": [_src("Transgender national law text: effective 3 March 2020.")]}
+        out = _out("<p>Transgender provincial rules took effect on 3 March 2020.</p>")
+        pctx = CR.chronology_parent_context(parent)
+        lines, texts = C._chronology_inventory(child, pctx)
+        self.assertTrue(any("parent context" in ln for ln in lines), lines)
+        self.assertTrue(any("3 March 2020" in tx for tx in texts), texts)
+        self.assertEqual(CR.chronology_grounding_problems(out, child, pctx), [])
+        audit_reply = json.dumps({"violations": [{
+            "field": "summary",
+            "quote": "Transgender provincial rules took effect on 3 March 2020.",
+            "source_index": len(texts) - 1, "source_quote": "effective 3 March 2020",
+            "kind": "date_contradicts_source"}]})
+        costs, info = [], {}
+        with _Provider([_stub(audit_reply)]) as pv:
+            vs = C.chronology_audit_violations(out, child, costs.append, info, pctx)
+        self.assertIn("3 March 2020", pv.calls[0]); self.assertIn("parent context", pv.calls[0])
+        self.assertEqual(len(vs), 1); self.assertTrue(vs[0]["source_quote_verified"])
+        # regression: without parent_ctx the same quote cannot verify/block
+        bare_texts = C._chronology_inventory(child, "")[1]
+        unblocked = C._accept_chronology_audit(
+            [{"quote": "Transgender provincial rules took effect on 3 March 2020.",
+              "source_index": len(texts) - 1, "source_quote": "effective 3 March 2020",
+              "kind": "date_contradicts_source"}],
+            bare_texts, " ".join(out[k] for k in C.VISIBLE_FIELDS))
+        self.assertFalse(unblocked[0]["blocking"])
+
+class TestSweepModes(unittest.TestCase):
+    def _stores(self):
+        countries = {
+            "AAA": {"name": "Alpha", "iso3": "AAA", "summary": "<p>Alpha summary.</p>", "sources": []},
+            "BBB": {"name": "Beta", "iso3": "BBB", "summary": "<p>Beta summary.</p>", "sources": []},
+            "EMPTY": {"name": "Emptyland", "iso3": "EMP", "summary": "", "sources": []}}
+        admin1 = {
+            "A1": {"name": "Alpha One", "iso3": "AAA", "dossier": True, "summary": "<p>Alpha one.</p>", "sources": []},
+            "A2": {"name": "Distrito Federal", "iso3": "AAA", "dossier": True, "summary": "<p>DF A.</p>", "sources": []},
+            "B1": {"name": "Distrito Federal", "iso3": "BBB", "dossier": True, "summary": "<p>DF B.</p>", "sources": []},
+            "NODOS": {"name": "No Dossier", "iso3": "AAA", "dossier": False, "summary": "<p>x</p>", "sources": []}}
+        return countries, admin1
+    def test_j_all_population_predicate(self):
+        countries, admin1 = self._stores()
+        self.assertEqual([r for _, r, _ in S.dossier_population(countries, admin1)], ["AAA", "BBB", "A1", "A2", "B1"])
+    def test_k_all_count_matches_real_data_831(self):
+        # Population predicate only (fast): the full deterministic gate scan
+        # over real data is pre-existing slow (>60s) and is NOT run here;
+        # CI must stay bounded. Counts cross-checked against
+        # run_deterministic's population formula (233 + 598 = 831).
+        countries, admin1 = S._load_stores()
+        pop = S.dossier_population(countries, admin1)
+        self.assertEqual(len(pop), 831)
+        self.assertEqual(sum(1 for k, _, _ in pop if k == "country"), 233)
+        self.assertEqual(sum(1 for k, _, _ in pop if k == "admin1"), 598)
+    def test_l_exact_and_qualified_ids(self):
+        countries, admin1 = self._stores()
+        got = S.resolve_ids(["country:AAA", "admin1:A2", "B1", "Alpha One"], countries, admin1)
+        self.assertEqual([(k, r) for k, r, _ in got], [("country", "AAA"), ("admin1", "A2"), ("admin1", "B1"), ("admin1", "A1")])
+    def test_m_unknown_and_ambiguous_ids_fail(self):
+        countries, admin1 = self._stores()
+        for bad in (["NOPE"], ["country:NOPE"], ["admin1:"], [], [""], ["Distrito Federal"]):
+            with self.assertRaises(S.SweepError, msg=str(bad)):
+                S.resolve_ids(bad, countries, admin1)
+    def test_n_missouri_shaped_reachable_by_exact_id_without_flag(self):
+        countries = {"CTL": {"name": "Control Country", "iso3": "CTL", "summary": "<p>National.</p>", "sources": []}}
+        admin1 = {"MOCTL9": dict(_MO_REC)}
+        self.assertEqual(CR.chronology_grounding_problems(_MO_OUT, _MO_REC, CR.chronology_parent_context(countries["CTL"])), [])
+        self.assertEqual([(k, r) for k, r, _ in S.resolve_ids(["admin1:MOCTL9"], countries, admin1)], [("admin1", "MOCTL9")])
+        self.assertEqual([(k, r) for k, r, _ in S.resolve_ids(["MOCTL9"], countries, admin1)], [("admin1", "MOCTL9")])
+    def test_o_credential_fail_fast(self):
+        import tempfile, os
+        countries, admin1 = self._stores(); out = {"records": []}
+        orig = S.PM.has_credential; S.PM.has_credential = lambda: False
+        fd, path = tempfile.mkstemp(suffix=".json"); os.close(fd)
+        try:
+            with self.assertRaises(S.SweepError):
+                S._audit_mode(out, countries, admin1, "all", None, Decimal("5"), path)
+        finally:
+            S.PM.has_credential = orig; Path(path).unlink(missing_ok=True)
+    def test_p_cost_cap_aborts_nonzero_and_flushes(self):
+        import tempfile, os
+        countries, admin1 = self._stores(); out = {"records": []}
+        origc = S.PM.has_credential; origa = C.PM.call_chronology_audit
+        S.PM.has_credential = lambda: True
+        C.PM.call_chronology_audit = lambda m, s, u: _stub('{"violations": []}', cost="0.60")
+        fd, path = tempfile.mkstemp(suffix=".json"); os.close(fd)
+        try:
+            code, summary = S._audit_mode(out, countries, admin1, "all", None, Decimal("1.00"), path)
+        finally:
+            S.PM.has_credential = origc; C.PM.call_chronology_audit = origa
+        self.assertEqual(code, 1); self.assertIn("aborted", out["audit"])
+        saved = json.loads(Path(path).read_text(encoding="utf-8"))
+        self.assertGreater(len(saved["audit"]["records"]), 0); Path(path).unlink(missing_ok=True)
+    def test_q_malformed_audit_sweep_nonzero(self):
+        import tempfile, os
+        countries, admin1 = self._stores(); out = {"records": []}
+        origc = S.PM.has_credential; origa = C.PM.call_chronology_audit
+        S.PM.has_credential = lambda: True
+        state = {"n": 0}
+        def fake(m, s, u):
+            state["n"] += 1; return _stub("broken {")
+        C.PM.call_chronology_audit = fake
+        fd, path = tempfile.mkstemp(suffix=".json"); os.close(fd)
+        try:
+            code, summary = S._audit_mode(out, countries, admin1, "ids", ["country:AAA"], Decimal("5"), path)
+        finally:
+            S.PM.has_credential = origc; C.PM.call_chronology_audit = origa
+        self.assertEqual(code, 1); self.assertEqual(summary["counts"]["malformed_reply"], 1)
+        Path(path).unlink(missing_ok=True)
+    def test_r_no_dummy_key_preemption_in_sweep_source(self):
+        src = (HERE / "chronology_sweep.py").read_text(encoding="utf-8")
+        self.assertNotIn('setdefault("OPENROUTER_KEY"', src)
+        self.assertNotIn('"OPENROUTER_KEY", "dummy"', src)
+
+class TestCascade9LaneConstants(unittest.TestCase):
+    def test_s_cascade9_lane_constants(self):
+        self.assertEqual(C.CASCADE9_FORCED.name, "cascade9-forced-inclusion.json")
+        self.assertEqual(C._RUN_DATES["cascade9"], "20261229")
+        self.assertIn("cascade9-20261229", C._run_id("cascade9"))
+        self.assertEqual(C._manifest_name("cascade9"), "dossier-quality-manifest-cascade9.json")
+        if C.CASCADE9_FORCED.exists():
+            doc = json.loads(C.CASCADE9_FORCED.read_text(encoding="utf-8"))
+            entries = doc.get("entries") if isinstance(doc, dict) else doc
+            self.assertEqual(entries, [])
+
+if __name__ == "__main__":
+    unittest.main()
