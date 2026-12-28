@@ -24,31 +24,35 @@ import harness as H  # noqa: E402
 from build_data import band_label  # noqa: E402
 
 # RERATE3=1 selects the CASCADE-3 aggregate/source; RERATE4=1, RERATE5=1,
-# RERATE6=1, RERATE7=1 and RERATE8=1 (takes precedence, in that order)
-# select the CASCADE-4/5/6/7/8 aggregate/source; defaults unchanged.
+# RERATE6=1, RERATE7=1, RERATE8=1 and RERATE9=1 (takes precedence, in
+# that order) select the CASCADE-4/5/6/7/8/9 aggregate/source; defaults
+# unchanged.
 RERATE3 = os.environ.get("RERATE3") == "1"
 RERATE4 = os.environ.get("RERATE4") == "1"
 RERATE5 = os.environ.get("RERATE5") == "1"
 RERATE6 = os.environ.get("RERATE6") == "1"
 RERATE7 = os.environ.get("RERATE7") == "1"
 RERATE8 = os.environ.get("RERATE8") == "1"
+RERATE9 = os.environ.get("RERATE9") == "1"
 AGG = HERE / "analysis" / (
-    "dossier_quality_rerate_adm1_cascade8.json" if RERATE8
+    "dossier_quality_rerate_adm1_cascade9.json" if RERATE9
+    else "dossier_quality_rerate_adm1_cascade8.json" if RERATE8
     else "dossier_quality_rerate_adm1_cascade7.json" if RERATE7
     else "dossier_quality_rerate_adm1_cascade6.json" if RERATE6
     else "dossier_quality_rerate_adm1_cascade5.json" if RERATE5
     else "dossier_quality_rerate_adm1_cascade4.json" if RERATE4
     else "dossier_quality_rerate_adm1_cascade3.json" if RERATE3
     else "dossier_quality_rerate_adm1.json")
-# CASCADE-7/8 focal scope (no hard-coded unit lists): only focals from
-# the rerate focal file may have score/iterativeScore changed. RERATE8
-# defaults to the tracked hermetic research/focal-cascade8.json.
+# CASCADE-7/8/9 focal scope (no hard-coded unit lists): only focals from
+# the rerate focal file may have score/iterativeScore changed. RERATE8/9
+# default to the tracked hermetic research/focal-cascade[89].json.
 FOCAL7 = Path(os.environ.get("FOCAL7_PATH", "/tmp/wcape-forensics/focal-cascade7.json"))
 FOCAL8 = Path(os.environ.get("FOCAL8_PATH", HERE / "research" / "focal-cascade8.json"))
+FOCAL9 = Path(os.environ.get("FOCAL9_PATH", HERE / "research" / "focal-cascade9.json"))
 def _focal_path():
-    return FOCAL8 if RERATE8 else FOCAL7
+    return FOCAL9 if RERATE9 else FOCAL8 if RERATE8 else FOCAL7
 def _rerate_tag():
-    return "RERATE8" if RERATE8 else "RERATE7"
+    return "RERATE9" if RERATE9 else "RERATE8" if RERATE8 else "RERATE7"
 # Record-wise verification (RERATE7/8): focals may change only their score,
 # iterativeScore, provenance/ratedAt and derived band; every other record
 # may change only derived fields (band/ranks/spread/low-end flags,
@@ -102,7 +106,7 @@ def main() -> int:
     if AGG_APPEND.exists():
         doc = json.loads(AGG_APPEND.read_text(encoding="utf-8"))
         per_unit.update(doc.get("per_unit", {}))
-    focal_ids = load_focal_ids(_focal_path(), "admin1") if (RERATE8 or RERATE7) else None
+    focal_ids = load_focal_ids(_focal_path(), "admin1") if (RERATE9 or RERATE8 or RERATE7) else None
     admin1 = H.load_admin1()
     before = copy.deepcopy(admin1)
     synced, uncovered, missing = [], [], []
@@ -122,7 +126,8 @@ def main() -> int:
         rec["iterativeScore"] = final
         rec["band"] = band_label(final)
         rec["scoreProvenance"] = {
-            "source": ("dossier-quality-rerate-adm1-cascade8-20261228"
+            "source": ("dossier-quality-rerate-adm1-cascade9-20261229"
+                       if RERATE9 else "dossier-quality-rerate-adm1-cascade8-20261228"
                        if RERATE8 else "dossier-quality-rerate-adm1-cascade7-20261226"
                        if RERATE7 else "dossier-quality-rerate-adm1-cascade6-20261226"
                        if RERATE6 else "dossier-quality-rerate-adm1-cascade5-20261130"
@@ -136,7 +141,7 @@ def main() -> int:
             "cost_usd": pu.get("cost_usd"),
         }
         synced.append(sid)
-    if RERATE8 or RERATE7:
+    if RERATE9 or RERATE8 or RERATE7:
         verify_recordwise(before, admin1, focal_ids or set())
     tmp = Path(H.ADMIN1_PATH).with_suffix(".tmp")
     tmp.write_text(json.dumps(admin1, ensure_ascii=False, indent=1), encoding="utf-8")
