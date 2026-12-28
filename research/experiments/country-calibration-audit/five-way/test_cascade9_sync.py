@@ -218,6 +218,20 @@ class TestCountrySyncRerate9(_TmpCase):
             m.sync("country", self.cpath, extra, focals)
         self.assertEqual(self.cpath.read_bytes(), before)
 
+    def test_final_application_domain_rejects_before_write(self):
+        m = _fresh_module("sync_rerate_finals_broader", self.env)
+        before = self.cpath.read_bytes()
+        focals = m.load_focal_ids(self.focal_path, "country")
+        for field in ("seed_previous_final", "rerate_final"):
+            for value in (-0.25, 5.0, float("nan"), float("inf"), True, "0.5"):
+                with self.subTest(field=field, value=repr(value)):
+                    finals = {"AAA": _final("AAA", "country", 0.15),
+                              "BBB": _final("BBB", "country", 0.55)}
+                    finals["AAA"][field] = value
+                    with self.assertRaisesRegex(C9F.PrepError, r"\[0,1\]"):
+                        m.sync("country", self.cpath, finals, focals)
+                    self.assertEqual(self.cpath.read_bytes(), before)
+
     def test_unexpected_mutations_rejected(self):
         m = _fresh_module("sync_rerate_finals_broader", self.env)
         focals = {"AAA", "BBB"}
@@ -478,6 +492,74 @@ class TestCascade9SyncHandoff(unittest.TestCase):
         self.assertEqual(self.country_path.read_bytes(), self.original_country)
         self.assertEqual(self.admin1_path.read_bytes(), self.original_admin1)
 
+    def _replayed_rating_mutation(self, original, side, value):
+        """Forge one focal while preserving its sequential stored replay."""
+        doc = json.loads(original)
+        region, pu = next(iter(doc["per_unit"].items()))
+        score = pu["seed_previous_final"]
+        for entry in doc["iterations"]:
+            if entry["focal"] != region:
+                continue
+            if side == "both":
+                entry["A_rating"] = entry["B_rating"] = value
+            else:
+                entry[side] = value
+            rating = (entry["A_rating"] if entry["A_region"] == region
+                      else entry["B_rating"])
+            update = entry["update"]
+            new_score = (1 - update["alpha"]) * score + update["alpha"] * rating
+            update.update(rating=rating, old_score=score, new_score=new_score)
+            score = new_score
+        pu["rerate_final"] = score
+        return doc
+
+    def _assert_domain_rejection_at_both_entries(self, path, original, doc):
+        path.write_text(json.dumps(doc))
+        try:
+            for entry_point, module in (("country", self.country), ("ADM1", self.admin1)):
+                with self.subTest(entry_point=entry_point):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        with self.assertRaisesRegex(C9F.PrepError, r"\[0,1\]"):
+                            module.main()
+                    self.assert_initial_data()
+        finally:
+            path.write_bytes(original)
+        self.assert_initial_data()
+
+    def test_numeric_domain_forgery_rejected_by_both_real_entry_points(self):
+        lanes = (("country", self.country_agg_path, self.country_agg_bytes),
+                 ("admin1", self.admin1_agg_path, self.admin1_agg_bytes))
+        for lane, path, original in lanes:
+            for side in ("A_rating", "B_rating"):
+                for value in (-0.25, 5.0):
+                    with self.subTest(lane=lane, side=side, value=value, replay=True):
+                        doc = self._replayed_rating_mutation(original, side, value)
+                        self._assert_domain_rejection_at_both_entries(path, original, doc)
+
+            # The independent review's production-entry reproduction: both
+            # partner ratings are 5.0 and every sequential update is consistent.
+            with self.subTest(lane=lane, side="both", value=5.0, review_reproduction=True):
+                doc = self._replayed_rating_mutation(original, "both", 5.0)
+                self._assert_domain_rejection_at_both_entries(path, original, doc)
+
+            for side in ("A_rating", "B_rating"):
+                for value in (float("nan"), float("inf"), True, "0.5"):
+                    with self.subTest(lane=lane, side=side, value=repr(value)):
+                        doc = json.loads(original)
+                        region = next(iter(doc["per_unit"]))
+                        for entry in doc["iterations"]:
+                            if entry["focal"] == region:
+                                entry[side] = value
+                        self._assert_domain_rejection_at_both_entries(path, original, doc)
+
+            for field in ("seed_previous_final", "rerate_final"):
+                for value in (-0.25, 5.0, float("nan"), float("inf"), True, "0.5"):
+                    with self.subTest(lane=lane, field=field, value=repr(value)):
+                        doc = json.loads(original)
+                        pu = next(iter(doc["per_unit"].values()))
+                        pu[field] = value
+                        self._assert_domain_rejection_at_both_entries(path, original, doc)
+
     def test_missing_partial_other_aggregate_and_out_of_order_never_write(self):
         self.admin1_agg_path.unlink()
         with self.assertRaises(C9F.PrepError):
@@ -600,6 +682,61 @@ class TestCascade9SyncHandoff(unittest.TestCase):
         self.assertEqual(self.admin1_path.read_bytes(), self.original_admin1)
 
 
+class TestCascade9ValidNumericBoundaries(unittest.TestCase):
+    def _assert_exact_boundary_handoff(self, boundary):
+        with tempfile.TemporaryDirectory(prefix="cascade9-valid-boundary-") as tmp:
+            fixture = Fixture(tmp)
+            for doc in (fixture.base_c, fixture.cur_c, fixture.base_a, fixture.cur_a):
+                for rec in doc.values():
+                    rec["score"] = boundary
+                    rec["iterativeScore"] = boundary
+            fixture.expected_md5 = {
+                "data/countries.json": C9F.md5_bytes(C9F.encoded(fixture.base_c)),
+                "data/admin1.json": C9F.md5_bytes(C9F.encoded(fixture.base_a)),
+            }
+            fixture.integrated()
+            _complete_rerates(self, fixture)
+            country, admin1 = _load_sync_modules(self, fixture)
+            paths_and_docs = []
+            for path in (country.AGG, admin1.AGG):
+                doc = json.loads(path.read_text())
+                for region, pu in doc["per_unit"].items():
+                    score = pu["seed_previous_final"]
+                    self.assertEqual(score, boundary)
+                    for entry in doc["iterations"]:
+                        if entry["focal"] != region:
+                            continue
+                        entry["A_rating"] = entry["B_rating"] = boundary
+                        update = entry["update"]
+                        new_score = ((1 - update["alpha"]) * score
+                                     + update["alpha"] * boundary)
+                        update.update(rating=boundary, old_score=score, new_score=new_score)
+                        score = new_score
+                    pu["rerate_final"] = score
+                    self.assertEqual(score, boundary)
+                path.write_text(json.dumps(doc))
+                paths_and_docs.append(doc)
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(country.main(), 0)
+                self.assertEqual(admin1.main(), 0)
+            country_doc = json.loads((fixture.root / "data/countries.json").read_text())
+            admin1_doc = json.loads((fixture.root / "data/admin1.json").read_text())
+            for doc, synced in ((paths_and_docs[0], country_doc),
+                                (paths_and_docs[1], admin1_doc)):
+                for pu in doc["per_unit"].values():
+                    rec = synced[pu["rec_id"]]
+                    self.assertEqual(pu["rerate_final"], boundary)
+                    self.assertEqual(rec["score"], pu["rerate_final"])
+                    self.assertEqual(rec["iterativeScore"], pu["rerate_final"])
+
+    def test_zero_boundary_exact_replay_and_joint_sync(self):
+        self._assert_exact_boundary_handoff(0.0)
+
+    def test_one_boundary_exact_replay_and_joint_sync(self):
+        self._assert_exact_boundary_handoff(1.0)
+
+
 class TestCascade9EmptyLaneHandoff(unittest.TestCase):
     def test_valid_ordered_handoff_with_either_empty_lane(self):
         for empty_kind in ("country", "admin1"):
@@ -634,6 +771,24 @@ class TestCascade9EmptyLaneHandoff(unittest.TestCase):
                                         original_country)
                     self.assertEqual((fixture.root / "data/admin1.json").read_bytes(),
                                      original_admin1)
+
+
+class TestAdm1FinalApplicationDomain(_TmpCase):
+    def test_final_application_domain_rejects_before_write(self):
+        module = _fresh_module("adm1_sync_finals", self.env)
+        old_path = module.H.ADMIN1_PATH
+        module.H.ADMIN1_PATH = self.apath
+        self.addCleanup(setattr, module.H, "ADMIN1_PATH", old_path)
+        before = self.apath.read_bytes()
+        for field in ("seed_previous_final", "rerate_final"):
+            for value in (-0.25, 5.0, float("nan"), float("inf"), True, "0.5"):
+                with self.subTest(field=field, value=repr(value)):
+                    pu = _final("A1", "admin1", 0.12, seed=0.30)
+                    pu[field] = value
+                    with self.assertRaisesRegex(C9F.PrepError, r"\[0,1\]"):
+                        module._write_sync(copy.deepcopy(self.admin1),
+                                           {"region-a1": pu}, {"A1"})
+                    self.assertEqual(self.apath.read_bytes(), before)
 
 
 class TestHistoricalAdm1Sync(_TmpCase):

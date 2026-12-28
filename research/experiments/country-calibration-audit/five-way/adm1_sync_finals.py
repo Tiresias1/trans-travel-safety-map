@@ -126,7 +126,12 @@ def _write_sync(admin1, per_unit, focal_ids):
         if not pu.get("fully_rerated"):
             uncovered.append(sid)
             continue
-        final = float(pu["rerate_final"])
+        final_value = pu.get("rerate_final")
+        if RERATE9:
+            C9F.require_unit_domain(pu.get("seed_previous_final"),
+                                    f"invalid ADM1 seed score: {sid}")
+            C9F.require_unit_domain(final_value, f"invalid ADM1 final score: {sid}")
+        final = float(final_value)
         rec["score"] = final
         rec["iterativeScore"] = final
         rec["band"] = band_label(final)

@@ -50,11 +50,12 @@ def frozen_score_maps(countries, admin1):
                         "prev_final": F.prev_final(rec)} for rid, rec in admin1.items()}
     F.require(len(country_map) == 233 and len(admin1_map) == 3241,
               "frozen maps must contain 233/3241 records")
-    F.require(all(isinstance(v, float) and math.isfinite(v) for v in country_map.values()),
-              "non-numeric frozen country seed")
+    F.require(all(isinstance(v, float) and F._unit_domain_number(v)
+                  for v in country_map.values()),
+              "invalid frozen country seed; expected a finite JSON number in [0,1]")
     F.require(all(isinstance(v.get("prev_final"), float)
-                  and math.isfinite(v["prev_final"]) for v in admin1_map.values()),
-              "non-numeric frozen ADM1 seed")
+                  and F._unit_domain_number(v["prev_final"]) for v in admin1_map.values()),
+              "invalid frozen ADM1 seed; expected a finite JSON number in [0,1]")
     return country_map, admin1_map
 
 
@@ -66,9 +67,8 @@ def validate_frozen_maps(frozen):
     F.require(isinstance(admin1, dict) and len(admin1) == 3241,
               "frozen ADM1 map must contain exactly 3241 records")
     for rid, value in countries.items():
-        F.require(isinstance(rid, str) and rid
-                  and isinstance(value, (int, float)) and not isinstance(value, bool)
-                  and math.isfinite(value), f"invalid frozen country seed: {rid}")
+        F.require(isinstance(rid, str) and rid, f"invalid frozen country ID: {rid}")
+        F.require_unit_domain(value, f"invalid frozen country seed: {rid}")
     for rid, ent in admin1.items():
         F.require(isinstance(rid, str) and rid and isinstance(ent, dict),
                   f"invalid frozen ADM1 entry: {rid}")
@@ -76,8 +76,7 @@ def validate_frozen_maps(frozen):
                   and isinstance(ent.get("name"), str) and ent["name"],
                   f"invalid frozen ADM1 identity: {rid}")
         value = ent.get("prev_final")
-        F.require(isinstance(value, (int, float)) and not isinstance(value, bool)
-                  and math.isfinite(value), f"invalid frozen ADM1 seed: {rid}")
+        F.require_unit_domain(value, f"invalid frozen ADM1 seed: {rid}")
 
 def make_country_sync_fields(countries, focal):
     """Preserve every original field that the approved country sync may replace."""
@@ -114,6 +113,8 @@ def validate_country_sync_fields(frozen, focal):
                    and isinstance(entry[field]["value"], (int, float))
                    and not isinstance(entry[field]["value"], bool)
                    and math.isfinite(entry[field]["value"])]
+        for value in numeric:
+            F.require_unit_domain(value, f"invalid frozen country sync-field score: {rid}")
         F.require(numeric and float(numeric[0]) == float(frozen["countries"][rid]),
                   f"frozen country sync fields/seed mismatch: {rid}")
 
@@ -171,14 +172,12 @@ def validate_focal(doc, frozen, commit=BASE, run_date=None):
         categories[key] = categories.get(key, 0) + 1
         if kind == "country":
             value = frozen["countries"].get(rid)
-            F.require(isinstance(value, (int, float)) and not isinstance(value, bool)
-                      and math.isfinite(value), f"country focal seed absent from freeze: {rid}")
+            F.require_unit_domain(value, f"country focal seed absent from freeze: {rid}")
         else:
             ent = frozen["admin1"].get(rid)
             F.require(isinstance(ent, dict), f"ADM1 focal absent from freeze: {rid}")
             value = ent.get("prev_final")
-            F.require(isinstance(value, (int, float)) and not isinstance(value, bool)
-                      and math.isfinite(value), f"ADM1 focal seed absent from freeze: {rid}")
+            F.require_unit_domain(value, f"ADM1 focal seed absent from freeze: {rid}")
             F.require(ent.get("name") == item["name"], f"ADM1 focal/frozen name mismatch: {rid}")
     countries = sorted(rid for kind, rid in seen if kind == "country")
     admin1 = sorted(rid for kind, rid in seen if kind == "admin1")

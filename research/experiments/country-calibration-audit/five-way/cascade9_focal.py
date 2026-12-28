@@ -477,6 +477,14 @@ def _finite_number(value):
     return (isinstance(value, (int, float)) and not isinstance(value, bool)
             and math.isfinite(value))
 
+def _unit_domain_number(value):
+    return _finite_number(value) and 0.0 <= value <= 1.0
+
+def require_unit_domain(value, message):
+    """Reject, rather than alter, numbers outside the rating/map-score domain."""
+    require(_unit_domain_number(value),
+            f"{message}: expected a finite JSON number in [0,1]")
+
 def expected_rerate_coverage(focal_doc, frozen, kind: str) -> dict:
     """Recompute frozen focal regions, seeds, partners, and ordered coverage."""
     require(kind in ("country", "admin1"), f"invalid rerate kind: {kind}")
@@ -485,7 +493,7 @@ def expected_rerate_coverage(focal_doc, frozen, kind: str) -> dict:
     for (focal_kind, rid), name in focal_typed_ids(focal_doc, kind).items():
         if kind == "country":
             seed = frozen.get("countries", {}).get(rid)
-            require(_finite_number(seed), f"country focal seed absent from freeze: {rid}")
+            require_unit_domain(seed, f"country focal seed absent from freeze: {rid}")
             others = sorted((abs(value - seed), code)
                             for code, value in frozen["countries"].items() if code != rid)
             partners = [code for _, code in others[:3]]
@@ -495,7 +503,7 @@ def expected_rerate_coverage(focal_doc, frozen, kind: str) -> dict:
             require(isinstance(ent, dict), f"ADM1 focal absent from freeze: {rid}")
             require(ent.get("name") == name, f"ADM1 focal/frozen name mismatch: {rid}")
             seed = ent.get("prev_final")
-            require(_finite_number(seed), f"ADM1 focal seed absent from freeze: {rid}")
+            require_unit_domain(seed, f"ADM1 focal seed absent from freeze: {rid}")
             iso = ent.get("iso3")
             require(isinstance(iso, str) and iso in frozen.get("countries", {}),
                     f"ADM1 focal parent absent from freeze: {rid}")
@@ -586,7 +594,8 @@ def validate_aggregate(agg, focal_doc, kind: str, run_id: str, run_date: str,
         require(region == coverage["region"] and pu.get("name") == coverage["name"],
                 f"aggregate focal identity/name mismatch: {kind}:{rid}")
         seed = pu.get("seed_previous_final")
-        require(_finite_number(seed) and float(seed) == coverage["seed"],
+        require_unit_domain(seed, f"invalid aggregate seed: {kind}:{rid}")
+        require(float(seed) == coverage["seed"],
                 f"aggregate/frozen seed mismatch: {kind}:{rid}")
         entries = sorted(grouped[rid], key=lambda entry: entry["iteration"])
         sequence = [(partner, repeat) for repeat in range(1, RERATE_REPEATS + 1)
@@ -602,14 +611,22 @@ def validate_aggregate(agg, focal_doc, kind: str, run_id: str, run_date: str,
             a_region, b_region = entry.get("A_region"), entry.get("B_region")
             require({a_region, b_region} == {coverage["region"], partner}
                     and a_region != b_region, "iteration A/B regions do not match the scheduled pair")
-            require(_finite_number(entry.get("A_rating"))
-                    and _finite_number(entry.get("B_rating")), "OK pair lacks finite ratings")
-            rating = (entry["A_rating"] if a_region == coverage["region"]
-                      else entry["B_rating"])
+            a_rating, b_rating = entry.get("A_rating"), entry.get("B_rating")
+            require_unit_domain(a_rating,
+                                f"invalid A_rating: {kind}:{rid}:update {update_number}")
+            require_unit_domain(b_rating,
+                                f"invalid B_rating: {kind}:{rid}:update {update_number}")
+            rating = a_rating if a_region == coverage["region"] else b_rating
             alpha = _alpha_for_update(update_number)
             new_score = (1 - alpha) * score + alpha * rating
+            require_unit_domain(new_score,
+                                f"invalid derived replay score: {kind}:{rid}:update {update_number}")
             update = entry.get("update")
             require(isinstance(update, dict), "OK pair lacks its sequential update")
+            require_unit_domain(update.get("old_score"),
+                                f"invalid replay old_score: {kind}:{rid}:update {update_number}")
+            require_unit_domain(update.get("new_score"),
+                                f"invalid replay new_score: {kind}:{rid}:update {update_number}")
             require(update.get("region") == coverage["region"]
                     and update.get("update_number") == update_number
                     and update.get("alpha") == alpha and update.get("rating") == rating
@@ -623,7 +640,9 @@ def validate_aggregate(agg, focal_doc, kind: str, run_id: str, run_date: str,
                 and pu.get("n_pairs_ok") == expected_count
                 and pu.get("fully_rerated") is True,
                 f"successful pair counts do not prove complete coverage: {kind}:{rid}")
-        require(_finite_number(pu.get("rerate_final")) and pu["rerate_final"] == score,
+        final = pu.get("rerate_final")
+        require_unit_domain(final, f"invalid aggregate final score: {kind}:{rid}")
+        require(final == score,
                 f"aggregate final is not derived from actual OK ratings: {kind}:{rid}")
     return {rid: actual[rid][1] for rid in expected}
 

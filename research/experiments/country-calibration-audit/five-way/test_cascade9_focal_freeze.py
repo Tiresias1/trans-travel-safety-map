@@ -463,6 +463,43 @@ class PostFreezeTests(FixtureCase):
                 expected_baseline_md5=f.expected_md5,
                 dependency_lister=f.dependency_lister)
 
+    def test_frozen_map_numeric_domain_and_inclusive_boundaries(self):
+        f = self.fixture
+        focal, frozen = f.integrated()
+        invalid_values = (-0.25, 5.0, float("nan"), float("inf"), True, "0.5")
+        for kind, rid in (("country", "C000"), ("admin1", "A0000")):
+            for value in invalid_values:
+                with self.subTest(kind=kind, value=repr(value)):
+                    doc = copy.deepcopy(frozen)
+                    if kind == "country":
+                        doc["countries"][rid] = value
+                    else:
+                        doc["admin1"][rid]["prev_final"] = value
+                    with self.assertRaisesRegex(F.PrepError, r"\[0,1\]"):
+                        Z.validate_frozen_maps(doc)
+                    with self.assertRaisesRegex(F.PrepError, r"\[0,1\]"):
+                        F.expected_rerate_coverage(focal, doc, kind)
+            for boundary in (0.0, 1.0):
+                with self.subTest(kind=kind, boundary=boundary):
+                    doc = copy.deepcopy(frozen)
+                    if kind == "country":
+                        doc["countries"][rid] = boundary
+                    else:
+                        doc["admin1"][rid]["prev_final"] = boundary
+                    Z.validate_frozen_maps(doc)
+                    coverage = F.expected_rerate_coverage(focal, doc, kind)
+                    self.assertEqual(coverage[rid]["seed"], boundary)
+
+        countries = copy.deepcopy(f.base_c)
+        countries["C000"]["score"] = countries["C000"]["iterativeScore"] = 5.0
+        with self.assertRaisesRegex(F.PrepError, r"\[0,1\]"):
+            Z.frozen_score_maps(countries, f.base_a)
+        admin1 = copy.deepcopy(f.base_a)
+        admin1["A0000"]["score"] = admin1["A0000"]["iterativeScore"] = -0.25
+        with self.assertRaisesRegex(F.PrepError, r"\[0,1\]"):
+            Z.frozen_score_maps(f.base_c, admin1)
+
+
 class RendererTests(FixtureCase):
     def test_parent_category_uses_rendered_component_exclusion_and_eight_source_cap(self):
         f = self.fixture

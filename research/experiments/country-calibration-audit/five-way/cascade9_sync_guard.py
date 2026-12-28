@@ -39,15 +39,17 @@ def apply_country_finals(doc, finals, run_id: str, run_date: str):
         C9F.require(isinstance(rec, dict), f"country focal missing from live input: {rid}")
         C9F.require(rec.get("name") == pu.get("name"),
                     f"country aggregate/live name mismatch: {rid}")
+        seed = pu.get("seed_previous_final")
         final = pu.get("rerate_final")
-        C9F.require(C9F._finite_number(final), f"invalid country final score: {rid}")
+        C9F.require_unit_domain(seed, f"invalid country seed score: {rid}")
+        C9F.require_unit_domain(final, f"invalid country final score: {rid}")
         rec["score"] = final
         rec["iterativeScore"] = final
         rec["band"] = band_label(final)
         rec["ratedAt"] = iso_run_date(run_date)
         rec["scoreProvenance"] = (
             f"Cascade-9 rerate ({run_id}): "
-            f"seed {pu.get('seed_previous_final'):.6f} -> "
+            f"seed {seed:.6f} -> "
             f"final {final:.6f}, "
             f"n_pairs_ok {pu.get('n_pairs_ok')}/{pu.get('n_pairs_completed')}; "
             f"see CASCADE-9 amendment in all-countries-rerun-report.md")
