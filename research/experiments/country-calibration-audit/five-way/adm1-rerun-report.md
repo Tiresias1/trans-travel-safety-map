@@ -5973,3 +5973,50 @@ v=20261130t); CI 9b5d4d0f validate+Pages success (Python-3.12 CI fix:
 pip install pytest + `encoding=utf-8`; see
 `/tmp/wcape-forensics/ci-fix-results.json`). Machine record:
 `/tmp/wcape-forensics/cascade7-deploy-results.json`.
+
+## CASCADE-8 close-out (2026-12-28) — adm1 lane
+
+Scope/root cause: CASCADE-8 chronology grounding (P2 from CASCADE-5 review).
+Visible prose carried unsupported full dates conflating source publication
+(dateline) dates with event dates and unstated relative ordering. General
+fix, no weakened gates, no hand-edited prose: `consolidate_record.py`
+CHRONOLOGY GROUNDING prompt block + published-date source inventory +
+deterministic `chronology_grounding_problems` gate (full day-month-year
+dates only; years advisory; proper-noun statute years/decades exempt),
+wired in `dossier_quality_cascade.pre_gate_problems`; bounded grounding
+retry (max 2) + strict semantic audit on forced lanes. Deterministic
+sweep flagged 15 dossiers; all 15 regenerated gate-clean (8 country +
+7 adm1: 66186276B79689460185872 South Carolina, 64170238B96397749018979
+Monaco, 31927357B79016588373767 Distrito Federal, 65028918B84835514626455
+West Papua, 19338628B95725112529620 Provence-Alpes-Côte d'Azur,
+28173009B21416061393121 Belgorod Oblast, 25984515B30494634933389 Sakarya);
+regen spend $0.1241806468.
+
+Rerate (adopted aggregate `dossier_quality_rerate_adm1_cascade8.json`, run
+`dossier-quality-rerate-adm1-cascade8-20261228`, seed 20261127): 137/137
+adm1 focals fully rerated (7 regenerated + 130 parent-framework children),
+810 schedule calls, `transport_failure=0`, `rerate_uncovered=[]`, spend
+$3.3216255306. Country lane: 8/8, $0.2061447321. Focal total 145. Band
+crossings: 10 total, all adm1, 0 country (South Carolina High->Elevated;
+Ituri/Maniema/South Kivu/Bouira/SYN-ESH Severe->High; Canton Remich/
+Canton Esch-sur-Alzette/Canton Luxembourg/Canton Capellen Low->Reduced).
+Frozen-presync SHA256 countries
+`aa6d0857cfec751a85c5f7ee8282c63e54abb0404d5597275e2c522c40db6d15`,
+admin1
+`1ef562efdb2822d381905aa695b90cd5f7dd9f214d81d78aa298ff5a729b7b47`.
+
+Sync via RERATE8 mode (`sync_rerate_finals_broader.py` 8 countries,
+`adm1_sync_finals.py` 137 adm1) then `tools/build_data.py` (233 / 3241, 0
+bad bands). Independent record-wise verification vs pre-sync copies:
+unexpected=0, 0 sources/prose/blind/identity mutations, 137/137 adm1 +
+8/8 country focals score-changed and matching aggregates, non-focals
+derived-only (36 country / 2047 adm1). Machine record:
+`/tmp/wcape-forensics/cascade8-sync-verify.json`. Cache
+v=20261130t -> v=20261130u (js/app.js x2, index.html x1). Post-build
+sha256: countries
+`1814360871415831e88b87f8cb2af2a66640f035ba1aa49ca57cb431e895fe14`,
+admin1
+`e3e31b5d36ae3bb2c6cfa51c5c4377fd3a2547802c080421b519aab6e1153576`.
+Spend total: regen $0.1241806468 + rerate country $0.2061447321 + adm1
+$3.3216255306 = $3.6519509075. Deploy verification: pending at report
+write; see `/tmp/wcape-forensics/cascade8-deploy-results.json`.

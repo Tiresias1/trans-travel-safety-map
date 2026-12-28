@@ -17,25 +17,33 @@ ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
 from build_data import band_label  # noqa: E402
 # RERATE3=1 selects the CASCADE-3 country aggregate/provenance; RERATE4=1,
-# RERATE5=1, RERATE6=1 and RERATE7=1 (takes precedence, in that order)
-# select the CASCADE-4/5/6/7 aggregate/provenance.
+# RERATE5=1, RERATE6=1, RERATE7=1 and RERATE8=1 (takes precedence, in
+# that order) select the CASCADE-4/5/6/7/8 aggregate/provenance.
 RERATE3 = os.environ.get("RERATE3") == "1"
 RERATE4 = os.environ.get("RERATE4") == "1"
 RERATE5 = os.environ.get("RERATE5") == "1"
 RERATE6 = os.environ.get("RERATE6") == "1"
 RERATE7 = os.environ.get("RERATE7") == "1"
+RERATE8 = os.environ.get("RERATE8") == "1"
 AGG = HERE / "analysis" / (
-    "dossier_quality_rerate_cascade7.json" if RERATE7
+    "dossier_quality_rerate_cascade8.json" if RERATE8
+    else "dossier_quality_rerate_cascade7.json" if RERATE7
     else "dossier_quality_rerate_cascade6.json" if RERATE6
     else "dossier_quality_rerate_cascade5.json" if RERATE5
     else "dossier_quality_rerate_cascade4.json" if RERATE4
     else "dossier_quality_rerate_cascade3.json" if RERATE3
     else "dossier_quality_rerate_broader.json")
-# CASCADE-7 focal scope (no hard-coded unit lists): the rerate focal file
-# defines the only records whose score/iterativeScore may change.
+# CASCADE-7/8 focal scope (no hard-coded unit lists): the rerate focal
+# file defines the only records whose score/iterativeScore may change.
+# RERATE8 defaults to the tracked hermetic research/focal-cascade8.json.
 FOCAL7 = Path(os.environ.get("FOCAL7_PATH", "/tmp/wcape-forensics/focal-cascade7.json"))
+FOCAL8 = Path(os.environ.get("FOCAL8_PATH", HERE / "research" / "focal-cascade8.json"))
+def _focal_path():
+    return FOCAL8 if RERATE8 else FOCAL7
+def _rerate_tag():
+    return "RERATE8" if RERATE8 else "RERATE7"
 TODAY = date.today().isoformat()
-# Record-wise verification (RERATE7): focals may change only their score,
+# Record-wise verification (RERATE7/8): focals may change only their score,
 # iterativeScore, provenance/ratedAt and derived band; every other record
 # may change only derived fields (recomputed by tools/build_data.py).
 # Any other diff -- sources, prose, blind payloads, identity fields -- is
@@ -48,7 +56,7 @@ DERIVED_FIELDS = {"rank", "worldRank", "countryRank", "unitsInCountry",
 def load_focal_ids(path, kind):
     path = Path(path)
     if not path.exists():
-        raise SystemExit(f"RERATE7 requires focal file at {path}")
+        raise SystemExit(f"{_rerate_tag()} requires focal file at {path}")
     doc = json.loads(path.read_text(encoding="utf-8"))
     return {f["rec_id"] for f in doc["focals"] if f.get("kind") == kind}
 
@@ -72,7 +80,7 @@ def find_unexpected_changes(before, after, focal_ids):
 def verify_recordwise(before, after, focal_ids):
     unexpected = find_unexpected_changes(before, after, focal_ids)
     if unexpected:
-        raise SystemExit(f"RERATE7 sync verification failed, unexpected={len(unexpected)}: "
+        raise SystemExit(f"{_rerate_tag()} sync verification failed, unexpected={len(unexpected)}: "
                          f"{unexpected[:20]}")
     return {"unexpected": 0}
 
@@ -90,13 +98,20 @@ def sync(kind, path, finals, focal_ids=None):
             continue
         rec["score"] = pu["rerate_final"]
         rec["iterativeScore"] = pu["rerate_final"]
-        if RERATE7:
+        if RERATE8 or RERATE7:
             # Derived band must track the new score, or build_data.py
             # rejects the crossed focals as band mismatches (admin1 sync
             # already sets band; country sync previously left it stale).
             rec["band"] = band_label(pu["rerate_final"])
         rec["ratedAt"] = TODAY
-        if RERATE7:
+        if RERATE8:
+            rec["scoreProvenance"] = (
+                f"Cascade-8 rerate (dossier-quality-rerate-cascade8-20261228): "
+                f"seed {pu.get('seed_previous_final'):.6f} -> "
+                f"final {pu['rerate_final']:.6f}, "
+                f"n_pairs_ok {pu.get('n_pairs_ok')}/{pu.get('n_pairs_completed')}; "
+                f"see CASCADE-8 amendment in all-countries-rerun-report.md")
+        elif RERATE7:
             rec["scoreProvenance"] = (
                 f"Cascade-7 rerate (dossier-quality-rerate-cascade7-20261226): "
                 f"seed {pu.get('seed_previous_final'):.6f} -> "
@@ -138,7 +153,7 @@ def sync(kind, path, finals, focal_ids=None):
                 "decaying-average updates seeded at previous final; see "
                 "broader-rerun-report.md")
         n += 1
-    if RERATE7:
+    if RERATE8 or RERATE7:
         verify_recordwise(before, doc, focal_ids or set())
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -154,8 +169,9 @@ def main():
     for call in agg.get("calls", []) if isinstance(agg.get("calls"), list) else []:
         for region, pu in (call.get("per_unit") or {}).items():
             finals[pu["rec_id"]] = pu
-    focal_country = load_focal_ids(FOCAL7, "country") if RERATE7 else None
-    focal_admin1 = load_focal_ids(FOCAL7, "admin1") if RERATE7 else None
+    _fp = _focal_path()
+    focal_country = load_focal_ids(_fp, "country") if (RERATE8 or RERATE7) else None
+    focal_admin1 = load_focal_ids(_fp, "admin1") if (RERATE8 or RERATE7) else None
     with open(ROOT / "data" / ".apply.lock", "w") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
         try:

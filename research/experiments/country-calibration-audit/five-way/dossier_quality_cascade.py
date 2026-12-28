@@ -1646,6 +1646,17 @@ def main():
                                   f"at spend {total}")
                 print(stopped_at_cap, flush=True)
                 break
+            _store = admin1 if kind == "admin1" else countries
+            rec = _store.get(rec_id)
+            if rec is None:
+                e = {"kind": kind, "rec_id": rec_id,
+                     "status": "gap_missing_record"}
+                fh.write(json.dumps(e, ensure_ascii=False) + "\n"); fh.flush()
+                if rec_id not in man_done:
+                    manifest["records"].append(e); man_done.add(rec_id)
+                    MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+                print(f"  {kind}:{rec_id} -> gap_missing_record", flush=True)
+                continue
             e, total = process_record(rec, kind, rec_id, entry_sweep,
                                       countries, admin1, total)
             fh.write(json.dumps(e, ensure_ascii=False) + "\n"); fh.flush()

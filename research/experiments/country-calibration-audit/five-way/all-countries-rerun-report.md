@@ -434,3 +434,37 @@ v=20261130t); CI 9b5d4d0f validate+Pages success (Python-3.12 CI fix:
 pip install pytest + `encoding=utf-8`; see
 `/tmp/wcape-forensics/ci-fix-results.json`). Machine record:
 `/tmp/wcape-forensics/cascade7-deploy-results.json`.
+
+## CASCADE-8 close-out (2026-12-28) — country lane
+
+Scope/root cause: CASCADE-8 chronology grounding (P2 from CASCADE-5
+review). Unsupported full dates conflated publication (dateline) dates
+with event dates. General fix, no weakened gates, no hand-edited prose:
+`consolidate_record.py` CHRONOLOGY GROUNDING prompt block + published-date
+source inventory + deterministic `chronology_grounding_problems` gate
+(full dates only; years advisory; proper-noun years exempt), wired in
+`dossier_quality_cascade.pre_gate_problems`; bounded grounding retry +
+strict semantic audit on forced lanes. Sweep flagged 15 dossiers; all 15
+regenerated gate-clean (8 country: SVN, CHL, LUX, DZA, IRQ, COD, XKX, ESH
++ 7 adm1); regen spend $0.1241806468.
+
+Rerate (adopted aggregate `dossier_quality_rerate_cascade8.json`, run
+`dossier-quality-rerate-cascade8-20261228`, seed 20261127): 8/8 country
+focals fully rerated, `transport_failure=0`, `rerate_uncovered=[]`, spend
+$0.2061447321. ADM1 lane: 137/137, $3.3216255306, 810 calls (see
+`adm1-rerun-report.md`). Focal total 145; 10 band crossings, all adm1,
+0 country.
+
+Sync: RERATE8 mode (`sync_rerate_finals_broader.py` 8,
+`adm1_sync_finals.py` 137; frozen partners/seed/order, focal-only, no
+clamp), then `tools/build_data.py` (233 countries / 3241 adm1, 0 bad
+bands). Record-wise verification vs pre-sync: unexpected=0, 0
+sources/prose/blind/identity mutations, all 145 focal scores match
+aggregates, non-focals derived-only. Machine record:
+`/tmp/wcape-forensics/cascade8-sync-verify.json`. Cache v=20261130t ->
+v=20261130u (3 refs). Post-build sha256: countries
+`1814360871415831e88b87f8cb2af2a66640f035ba1aa49ca57cb431e895fe14`,
+admin1
+`e3e31b5d36ae3bb2c6cfa51c5c4377fd3a2547802c080421b519aab6e1153576`.
+Total spend $3.6519509075. Deploy verification: pending at report write;
+see `/tmp/wcape-forensics/cascade8-deploy-results.json`.

@@ -109,9 +109,27 @@ def _rerate7_focals():
         out.append({"kind": f["kind"], "rec_id": f["rec_id"], "name": f.get("name"),
                     "status": "written", "sweep_confidence": "", "focal7_category": f.get("category")})
     return out
+# RERATE8 (CASCADE-8, 2026-12-28): same pattern for the CASCADE-8 focal
+# set from research/focal-cascade8.json (rendered blind payload changed
+# vs the 90dabf76 pre-regen baseline, incl. parent-framework children
+# of the 8 regenerated countries), fresh cascade8 run dirs /
+# aggregates, frozen-presync seeds/partners/priority from the
+# pre-rerate snapshot, zero-transport-failure discipline.
+# RERATE8 takes precedence over RERATE7..2 when set.
+RERATE8 = os.environ.get("RERATE8") == "1"
+_FOCAL8 = Path(os.environ.get("FOCAL8_PATH", HERE / "research" / "focal-cascade8.json"))
+def _rerate8_focals():
+    doc = json.loads(_FOCAL8.read_text(encoding="utf-8"))
+    out = []
+    for f in doc["focals"]:
+        if _ADM1 and f["kind"] != "admin1": continue
+        if not _ADM1 and f["kind"] != "country": continue
+        out.append({"kind": f["kind"], "rec_id": f["rec_id"], "name": f.get("name"),
+                    "status": "written", "sweep_confidence": "", "focal8_category": f.get("category")})
+    return out
 def _active_focals():
-    return _rerate7_focals() if RERATE7 else _rerate6_focals()
-_FOCAL_CAT = "focal7_category" if RERATE7 else "focal6_category"
+    return _rerate8_focals() if RERATE8 else _rerate7_focals() if RERATE7 else _rerate6_focals()
+_FOCAL_CAT = "focal8_category" if RERATE8 else "focal7_category" if RERATE7 else "focal6_category"
 def _rerate_id(suffix):
     return (f"dossier-quality-rerate-adm1-{suffix}-20261130" if _ADM1
             else f"dossier-quality-rerate-{suffix}-20261130")
@@ -121,7 +139,11 @@ def _rerate6_id():
 def _rerate7_id():
     return ("dossier-quality-rerate-adm1-cascade7-20261226" if _ADM1
             else "dossier-quality-rerate-cascade7-20261226")
-RUN_ID = (_rerate7_id() if RERATE7 else
+def _rerate8_id():
+    return ("dossier-quality-rerate-adm1-cascade8-20261228" if _ADM1
+            else "dossier-quality-rerate-cascade8-20261228")
+RUN_ID = (_rerate8_id() if RERATE8 else
+          _rerate7_id() if RERATE7 else
           _rerate6_id() if RERATE6 else
           _rerate_id("cascade5") if RERATE5 else
           _rerate_id("cascade4") if RERATE4 else
@@ -134,6 +156,7 @@ def _rerate_agg(suffix):
     return (f"dossier_quality_rerate_adm1_{suffix}.json" if _ADM1
             else f"dossier_quality_rerate_{suffix}.json")
 AGGREGATE = HERE / "analysis" / (
+    _rerate_agg("cascade8") if RERATE8 else
     _rerate_agg("cascade7") if RERATE7 else
     _rerate_agg("cascade6") if RERATE6 else
     _rerate_agg("cascade5") if RERATE5 else
@@ -151,6 +174,7 @@ def _rerate_manifest(suffix):
     return (f"dossier-quality-manifest-adm1-{suffix}.json" if _ADM1
             else f"dossier-quality-manifest-{suffix}.json")
 MANIFEST = HERE / "research" / (
+    _rerate_manifest("cascade8") if RERATE8 else
     _rerate_manifest("cascade7") if RERATE7 else
     _rerate_manifest("cascade6") if RERATE6 else
     _rerate_manifest("cascade5") if RERATE5 else
@@ -217,8 +241,8 @@ def main():
     # Live data now holds synced rerate finals, which would recompute
     # different nearest siblings on resume and re-rate synced units
     # with non-frozen partners (2026-12-07 follow-up incident).
-    if RERATE6 or RERATE7:
-        # Focal scope replaces manifest-written scope; the cascade6/7
+    if RERATE6 or RERATE7 or RERATE8:
+        # Focal scope replaces manifest-written scope; the cascade6/7/8
         # manifest file is only the merge target for rerate fields/
         # rerate_uncovered (must exist; created by the freeze step from
         # the cascade manifests plus focal-only entries if absent).
@@ -231,9 +255,9 @@ def main():
                 _m = dict(_fm); manifest["records"].append(_m); _by_id[_fm["rec_id"]] = _m
     _frozen = None
     _fp = RUN_DIR / "frozen-presync.json"
-    if RERATE6 or RERATE7:
+    if RERATE6 or RERATE7 or RERATE8:
         if not _fp.exists():
-            raise SystemExit(f"{'RERATE7' if RERATE7 else 'RERATE6'} requires frozen presync snapshot at {_fp}")
+            raise SystemExit(f"{'RERATE8' if RERATE8 else 'RERATE7' if RERATE7 else 'RERATE6'} requires frozen presync snapshot at {_fp}")
         _frozen = json.loads(_fp.read_text(encoding="utf-8"))
     elif ADM1:
         if not _fp.exists() and (RERATE2 or RERATE3 or RERATE4 or RERATE5):
@@ -248,7 +272,7 @@ def main():
         if not _frozen: return None
         ent = (_frozen.get("countries") or {}).get(iso)
         return ent.get("prev_final") if isinstance(ent, dict) else ent
-    if RERATE6 or RERATE7:
+    if RERATE6 or RERATE7 or RERATE8:
         # Focal lanes: scope is the focal file, not manifest status.
         # A repaired record can still carry a stale cascade-manifest
         # status ("rejected") while its data payload was gated-clean
@@ -515,7 +539,7 @@ def main():
                 model_usage[r][model_key] += 1
         user_text = GA.combined_user(dossiers, a_region, b_region)
         result = GA._do_one(RUN_DIR, iteration, model_key, a_region, b_region, system, user_text)
-        if RERATE6 or RERATE7:
+        if RERATE6 or RERATE7 or RERATE8:
             # Bounded transport retry (RERATE6/7 discipline: zero transport
             # failures in the adopted aggregate). Retry the same pairing
             # with a fresh balanced model pick, up to 5 attempts total;
@@ -565,7 +589,7 @@ def main():
                            "fully_rerated": len(its) >= REPEATS * len(u["partners"]),
                            "cost_usd": str(cost)}
     uncovered = [pu for pu in per_unit.values() if not pu["fully_rerated"]]
-    if RERATE6 or RERATE7:
+    if RERATE6 or RERATE7 or RERATE8:
         # Gap-leak excluded / seed-missing focals are uncovered too (they
         # never enter `units`); report by rec_id so rerate_uncovered==[]
         # is a meaningful postcondition, not a silent drop.
