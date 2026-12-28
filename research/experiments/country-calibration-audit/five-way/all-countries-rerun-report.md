@@ -466,5 +466,6 @@ v=20261130u (3 refs). Post-build sha256: countries
 `1814360871415831e88b87f8cb2af2a66640f035ba1aa49ca57cb431e895fe14`,
 admin1
 `e3e31b5d36ae3bb2c6cfa51c5c4377fd3a2547802c080421b519aab6e1153576`.
-Total spend $3.6519509075. Deploy verification: pending at report write;
+Total spend $3.6519509075. Deploy verification: verified 2026-12-28 (commit
+90e5e5b8; live byte-identical, cache v=20261130u, 145/145 focals;
 see `/tmp/wcape-forensics/cascade8-deploy-results.json`.
