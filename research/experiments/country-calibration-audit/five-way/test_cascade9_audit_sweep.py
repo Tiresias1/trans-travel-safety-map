@@ -206,10 +206,11 @@ class TestParentContextAudit(unittest.TestCase):
         self.assertFalse(unblocked[0]["blocking"])
 
 class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
-    def _run_country(self, audit_replies):
-        rec = _rec(_src("Transgender care: the rule applied in 2023."),
-                   name="Synthetic Country", iso3="SYN", rid="SYN9")
-        out = _out("<p>Transgender care: the rule applied in 2024.</p>")
+    def _run_country(self, audit_replies, rec=None, out=None):
+        rec = rec or _rec(
+            _src("Transgender care: the rule applied in 2023."),
+            name="Synthetic Country", iso3="SYN", rid="SYN9")
+        out = out or _out("<p>Transgender care: the rule applied in 2024.</p>")
         writes = []
         env = _forced_env()
         env["apply_write"] = lambda kind, rid, value: writes.append((kind, rid, value))
@@ -228,6 +229,20 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
             "quote": "Transgender care: the rule applied in 2024.",
             "source_index": 0, "source_quote": source_quote,
             "kind": "date_contradicts_source"}]})
+
+    def _audit_entry(self, **overrides):
+        entry = {
+            "field": "summary",
+            "quote": "Transgender care: the rule applied in 2024.",
+            "source_index": 0,
+            "source_quote": "the rule applied in 2023",
+            "kind": "date_contradicts_source",
+        }
+        entry.update(overrides)
+        return entry
+
+    def _reply(self, entry):
+        return json.dumps({"violations": [entry]})
 
     def test_short_exact_excerpt_bounded_failure_no_write(self):
         # Authoritative review reproduction: "2023" is an exact source
@@ -289,6 +304,207 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
         self.assertEqual(e["chronology_audit"]["status"],
                          "malformed_reply:evidence_invalid")
         self.assertEqual(e["chronology_audit"]["attempts"], 2)
+
+    def test_source_required_schema_failures_bounded_no_write(self):
+        cases = (
+            ("missing", False, None, "source_quote_schema"),
+            ("empty", True, "", "source_quote_fragment"),
+            ("whitespace", True, " \t", "source_quote_fragment"),
+            ("null", True, None, "source_quote_schema"),
+            ("numeric", True, 2023, "source_quote_schema"),
+            ("short", True, "2023", "source_quote_fragment"),
+        )
+        for kind in ("date_contradicts_source", "ordering_inverted",
+                     "attribution_drift"):
+            for marker, present, value, reason in cases:
+                with self.subTest(kind=kind, marker=marker):
+                    entry = self._audit_entry(kind=kind)
+                    if present:
+                        entry["source_quote"] = value
+                    else:
+                        entry.pop("source_quote", None)
+                    reply = self._reply(entry)
+                    e, _total, writes, pv = self._run_country([reply, reply])
+                    self.assertEqual(e["status"], "rejected")
+                    self.assertEqual(e["stage"], "chronology_audit")
+                    self.assertEqual(writes, [])
+                    self.assertEqual(pv.kinds, ["gen", "audit", "audit"])
+                    self.assertEqual(e["chronology_audit"]["audit_status"],
+                                     "malformed_reply")
+                    self.assertEqual(e["chronology_audit"]["attempts"], 2)
+                    self.assertEqual(
+                        Decimal(e["chronology_audit_cost_usd"]),
+                        Decimal("0.002"))
+                    self.assertEqual(
+                        e["chronology_audit"]["evidence_invalid"][0]["reasons"],
+                        [reason])
+
+    def test_unsupported_date_residual_is_only_explicit_empty_string(self):
+        entry = self._audit_entry(kind="unsupported_date", source_quote="")
+        e, _total, writes, pv = self._run_country([self._reply(entry)])
+        self.assertEqual(e["status"], "written")
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(pv.kinds, ["gen", "audit"])
+        self.assertEqual(e["chronology_audit"]["audit_status"], "ok")
+        self.assertEqual(e["chronology_audit"]["attempts"], 1)
+        stored = e["chronology_audit_violations"]
+        self.assertEqual(len(stored), 1)
+        self.assertTrue(stored[0]["quote_verified"])
+        self.assertFalse(stored[0]["source_quote_verified"])
+        self.assertFalse(stored[0]["blocking"])
+
+        cases = (
+            ("missing", False, None, "source_quote_schema"),
+            ("whitespace", True, " \t", "source_quote_fragment"),
+            ("null", True, None, "source_quote_schema"),
+            ("numeric", True, 2023, "source_quote_schema"),
+        )
+        for marker, present, value, reason in cases:
+            with self.subTest(marker=marker):
+                entry = self._audit_entry(kind="unsupported_date")
+                if present:
+                    entry["source_quote"] = value
+                else:
+                    entry.pop("source_quote", None)
+                reply = self._reply(entry)
+                e, _total, writes, pv = self._run_country([reply, reply])
+                self.assertEqual(e["status"], "rejected")
+                self.assertEqual(writes, [])
+                self.assertEqual(pv.kinds, ["gen", "audit", "audit"])
+                self.assertEqual(e["chronology_audit"]["attempts"], 2)
+                self.assertEqual(
+                    Decimal(e["chronology_audit_cost_usd"]),
+                    Decimal("0.002"))
+                self.assertEqual(
+                    e["chronology_audit"]["evidence_invalid"][0]["reasons"],
+                    [reason])
+
+    def test_nonverbatim_dossier_quote_does_not_bypass_short_source(self):
+        entry = self._audit_entry(
+            quote="Transgender care: the rule applied in 2025.",
+            source_quote="2023")
+        reply = self._reply(entry)
+        e, _total, writes, pv = self._run_country([reply, reply])
+        self.assertEqual(e["status"], "rejected")
+        self.assertEqual(writes, [])
+        self.assertEqual(pv.kinds, ["gen", "audit", "audit"])
+        self.assertEqual(e["chronology_audit"]["attempts"], 2)
+        self.assertEqual(
+            e["chronology_audit"]["evidence_invalid"][0]["reasons"],
+            ["source_quote_fragment"])
+
+    def test_review_fragment_classes_fail_grounding_reaudit(self):
+        fragments = (
+            "2023", "29 August 2023", "2023-present",
+            "2023 to present", "August 2023-present",
+            "Example de Ville", "Example van Ville",
+            "tuesday 29 August 2023", "via 2023", "2023 onwards",
+            "2023 onward", "2023 is", "2023 was",
+        )
+        source = ("Transgender care: the rule applied in 2023; "
+                  + "; ".join(fragments) + ".")
+        rec = _rec(_src(source), name="Synthetic Country", iso3="SYN",
+                   rid="SYN9")
+        out = _out("<p>Transgender care: the rule applied in 2024.</p>")
+        initial = self._audit_entry(source_quote="the rule applied in 2023")
+        for fragment in fragments:
+            with self.subTest(fragment=fragment):
+                bad = self._audit_entry(source_quote=fragment)
+                e, _total, writes, pv = self._run_country(
+                    [self._reply(initial), json.dumps(out),
+                     self._reply(bad), self._reply(bad)], rec=rec, out=out)
+                self.assertEqual(e["status"], "rejected")
+                self.assertEqual(writes, [])
+                self.assertEqual(pv.kinds,
+                                 ["gen", "audit", "gen", "audit", "audit"])
+                self.assertEqual(e["chronology_audit"]["n_blocking"], 1)
+                self.assertEqual(
+                    e["chronology_audit_reaudit"]["audit_status"],
+                    "malformed_reply")
+                self.assertEqual(e["chronology_audit_reaudit"]["attempts"], 2)
+                self.assertEqual(
+                    Decimal(e["chronology_audit_cost_usd"]),
+                    Decimal("0.003"))
+
+    def test_advisory_relabeling_fails_and_equal_dates_stay_visible(self):
+        for kind in ("dateline_as_event_date", "dateline_only_unattributed"):
+            with self.subTest(kind=kind, case="disjoint-relabeling"):
+                entry = self._audit_entry(kind=kind, source_quote="2023")
+                reply = self._reply(entry)
+                e, _total, writes, pv = self._run_country([reply, reply])
+                self.assertEqual(e["status"], "rejected")
+                self.assertEqual(writes, [])
+                self.assertEqual(pv.kinds, ["gen", "audit", "audit"])
+                self.assertEqual(e["chronology_audit"]["attempts"], 2)
+                self.assertEqual(
+                    e["chronology_audit"]["evidence_invalid"][0]["reasons"],
+                    ["advisory_date_mismatch"])
+            with self.subTest(kind=kind, case="equal-date-visibility"):
+                rec = _rec(
+                    _src("Transgender care: the rule applied in 2023."),
+                    name="Synthetic Country", iso3="SYN", rid="SYN9")
+                out = _out("<p>Transgender care: the rule applied in 2023.</p>")
+                entry = self._audit_entry(
+                    kind=kind,
+                    quote="Transgender care: the rule applied in 2023.",
+                    source_quote="the rule applied in 2023")
+                e, _total, writes, pv = self._run_country(
+                    [self._reply(entry)], rec=rec, out=out)
+                self.assertEqual(e["status"], "written")
+                self.assertEqual(len(writes), 1)
+                self.assertEqual(pv.kinds, ["gen", "audit"])
+                self.assertEqual(e["chronology_audit"]["audit_status"], "ok")
+                stored = e["chronology_audit_violations"]
+                self.assertEqual(len(stored), 1)
+                self.assertTrue(stored[0]["advisory"])
+                self.assertFalse(stored[0]["blocking"])
+
+    def test_malformed_schema_and_unknown_kind_bounded_no_write(self):
+        valid = self._audit_entry()
+        cases = (
+            ("entry", "not an object", "entry_schema"),
+            ("field", dict(valid, field="unknown"), "field_schema"),
+            ("quote", dict(valid, quote=""), "dossier_quote_schema"),
+            ("kind", dict(valid, kind=None), "kind_schema"),
+            ("unknown", dict(valid, kind="new_kind"), "unknown_kind"),
+        )
+        for marker, entry, reason in cases:
+            with self.subTest(marker=marker):
+                reply = self._reply(entry)
+                e, _total, writes, pv = self._run_country([reply, reply])
+                self.assertEqual(e["status"], "rejected")
+                self.assertEqual(writes, [])
+                self.assertEqual(pv.kinds, ["gen", "audit", "audit"])
+                self.assertEqual(e["chronology_audit"]["attempts"], 2)
+                self.assertEqual(
+                    Decimal(e["chronology_audit_cost_usd"]),
+                    Decimal("0.002"))
+                self.assertEqual(
+                    e["chronology_audit"]["evidence_invalid"][0]["reasons"],
+                    [reason])
+
+    def test_sentence_initial_clause_valid_retry_and_reaudit_recovers(self):
+        rec = _rec(_src("Transgender care: Effective 3 March 2020."),
+                   name="Synthetic Country", iso3="SYN", rid="SYN9")
+        out = _out("<p>Transgender care: the rule applied in 2024.</p>")
+        bad = self._audit_entry(source_quote="2020")
+        good = self._audit_entry(source_quote="Effective 3 March 2020")
+        clean = _out()
+        e, _total, writes, pv = self._run_country(
+            [self._reply(bad), self._reply(good), json.dumps(clean),
+             '{"violations": []}'], rec=rec, out=out)
+        self.assertEqual(e["status"], "written")
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(pv.kinds, ["gen", "audit", "audit", "gen", "audit"])
+        self.assertEqual(e["chronology_audit"]["attempts"], 2)
+        self.assertEqual(e["chronology_audit"]["n_blocking"], 1)
+        self.assertEqual(e["chronology_audit_reaudit"]["audit_status"], "ok")
+        stored = e["chronology_audit_violations"]
+        self.assertEqual(len(stored), 1)
+        self.assertTrue(stored[0]["source_quote_verified"])
+        self.assertTrue(stored[0]["blocking"])
+        self.assertEqual(Decimal(e["chronology_audit_cost_usd"]),
+                         Decimal("0.003"))
 
 
 class TestSweepModes(unittest.TestCase):

@@ -24,8 +24,9 @@ environment; no network, no credentials, no data writes):
      (most-material-first cap, attribution exceptions, shortest verbatim
      complete event/actor/date evidence clauses, complete final JSON only),
      with no real-unit names in the production prompt.
-  7. unsupported_date without a source_quote stays visible, unverified and
-     non-blocking (a documented residual recall limitation), never clean.
+  7. unsupported_date with an explicit empty source_quote stays visible,
+     unverified and non-blocking (a documented residual recall limitation),
+     never clean; missing or mistyped source evidence is invalid instead.
   8. Provider reasoning-token usage is surfaced for diagnosis, and the
      600-character evidence-excerpt storage bound does not weaken verbatim
      verification or blocking recall.
@@ -628,14 +629,18 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
         fragments = (
             "2023", "29 August 2023", "August 29, 2023", "2023-08-29",
             "29/08/2023", "August 2023", "28 August", "Example Ville",
-            "September.",
+            "September.", "2023-present", "2023 to present",
+            "August 2023-present", "Example de Ville",
+            "Example van Ville", "tuesday 29 August 2023", "via 2023",
+            "2023 onwards", "2023 onward", "2023 is", "2023 was",
         )
         for fragment in fragments:
             with self.subTest(fragment=fragment):
                 self.assertTrue(C._audit_evidence_fragment(fragment))
         sufficient = (
             "the rule applied in 2023", "effective 3 March 2020",
-            "the Act took effect 28 August 2023", "court ruled",
+            "Effective 3 March 2020", "the Act took effect 28 August 2023",
+            "court ruled",
         )
         for text in sufficient:
             with self.subTest(text=text):
@@ -735,6 +740,152 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
         self.assertTrue(vs[0]["source_quote_verified"])
         self.assertTrue(vs[0]["blocking"])
         self.assertNotIn("evidence_invalid", vs[0])
+
+
+class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
+    """Schema and advisory checks are general, not review-fixture special cases."""
+
+    def _accept(self, entries, source, prose):
+        invalid = []
+        vs = C._accept_chronology_audit(
+            entries, [source], prose, invalid_evidence=invalid)
+        return vs, invalid
+
+    def test_source_quote_schema_and_residual_are_distinct(self):
+        source = "Transgender care: the rule applied in 2023."
+        prose = "Transgender care: the rule applied in 2024."
+        cases = (
+            ("missing", False, None, "source_quote_schema"),
+            ("empty", True, "", "source_quote_fragment"),
+            ("whitespace", True, " \t", "source_quote_fragment"),
+            ("null", True, None, "source_quote_schema"),
+            ("numeric", True, 2023, "source_quote_schema"),
+            ("short", True, "2023", "source_quote_fragment"),
+        )
+        kinds = ("date_contradicts_source", "ordering_inverted",
+                 "attribution_drift", "unsupported_date")
+        for kind in kinds:
+            for marker, present, value, reason in cases:
+                with self.subTest(kind=kind, marker=marker):
+                    entry = {"field": "summary", "quote": prose,
+                             "source_index": 0, "kind": kind}
+                    if present:
+                        entry["source_quote"] = value
+                    vs, invalid = self._accept([entry], source, prose)
+                    if kind == "unsupported_date" and marker == "empty":
+                        # The sole residual is an explicit empty string, not
+                        # a missing/null/mistyped/whitespace source value.
+                        self.assertEqual(invalid, [])
+                        self.assertEqual(len(vs), 1)
+                        self.assertTrue(vs[0]["quote_verified"])
+                        self.assertFalse(vs[0]["source_quote_verified"])
+                        self.assertFalse(vs[0]["blocking"])
+                    else:
+                        self.assertEqual(invalid[0]["reasons"], [reason])
+                        self.assertFalse(vs[0]["blocking"])
+
+    def test_nonverbatim_dossier_does_not_hide_source_fragment(self):
+        source = "Transgender care: the rule applied in 2023."
+        prose = "Transgender care: the rule applied in 2024."
+        entry = {"field": "summary",
+                 "quote": "Transgender care: the rule applied in 2025.",
+                 "source_index": 0, "source_quote": "2023",
+                 "kind": "date_contradicts_source"}
+        vs, invalid = self._accept([entry], source, prose)
+        self.assertEqual(invalid[0]["reasons"], ["source_quote_fragment"])
+        self.assertFalse(vs[0]["quote_verified"])
+        self.assertFalse(vs[0]["blocking"])
+
+    def test_advisory_date_consistency_covers_both_kinds(self):
+        for kind in ("dateline_as_event_date", "dateline_only_unattributed"):
+            with self.subTest(kind=kind, case="disjoint"):
+                entry = {"field": "summary",
+                         "quote": "The rule applied in 2024.",
+                         "source_index": 0, "source_quote": "2023",
+                         "kind": kind}
+                vs, invalid = self._accept(
+                    [entry], "Report 2023: the rule applied in 2023.",
+                    "The rule applied in 2024.")
+                self.assertEqual(invalid[0]["reasons"],
+                                 ["advisory_date_mismatch"])
+                self.assertTrue(vs[0]["advisory"])
+                self.assertFalse(vs[0]["blocking"])
+            with self.subTest(kind=kind, case="equal"):
+                entry = {"field": "summary",
+                         "quote": "The rule applied in 2023.",
+                         "source_index": 0,
+                         "source_quote": "the rule applied in 2023",
+                         "kind": kind}
+                vs, invalid = self._accept(
+                    [entry], "Report 2023: the rule applied in 2023.",
+                    "The rule applied in 2023.")
+                self.assertEqual(invalid, [])
+                self.assertTrue(vs[0]["advisory"])
+                self.assertFalse(vs[0]["blocking"])
+            with self.subTest(kind=kind, case="legitimate-short"):
+                entry = {"field": "summary", "quote": "2023",
+                         "source_index": 0, "source_quote": "2023",
+                         "kind": kind}
+                vs, invalid = self._accept([entry], "Report 2023.", "2023")
+                self.assertEqual(invalid, [])
+                self.assertTrue(vs[0]["advisory"])
+                self.assertFalse(vs[0]["blocking"])
+
+    def test_advisory_precision_overlap_remains_visible(self):
+        entry = {"field": "summary",
+                 "quote": "The rule applied on 29 August 2023.",
+                 "source_index": 0,
+                 "source_quote": "the rule applied in 2023",
+                 "kind": "dateline_only_unattributed"}
+        vs, invalid = self._accept(
+            [entry], "Report 29 August 2023: the rule applied in 2023.",
+            "The rule applied on 29 August 2023.")
+        self.assertEqual(invalid, [])
+        self.assertTrue(vs[0]["advisory"])
+        self.assertFalse(vs[0]["blocking"])
+
+    def test_unknown_kind_and_malformed_schema_invalidate(self):
+        source = "Transgender care: the rule applied in 2023."
+        prose = "Transgender care: the rule applied in 2024."
+        valid = {"field": "summary", "quote": prose, "source_index": 0,
+                 "source_quote": "the rule applied in 2023",
+                 "kind": "date_contradicts_source"}
+        cases = (
+            ("entry", ["not an object"], "entry_schema"),
+            ("field", [dict(valid, field="unknown")], "field_schema"),
+            ("kind", [dict(valid, kind=None)], "kind_schema"),
+            ("unknown", [dict(valid, kind="new_kind")], "unknown_kind"),
+            ("quote", [dict(valid, quote="")], "dossier_quote_schema"),
+        )
+        for marker, entries, reason in cases:
+            with self.subTest(marker=marker):
+                vs, invalid = self._accept(entries, source, prose)
+                self.assertEqual(invalid[0]["reasons"], [reason])
+                self.assertTrue(all(not v["blocking"] for v in vs))
+
+    def test_sentence_initial_complete_clause_retry_recovers(self):
+        rec = _rec(_src("Transgender care: Effective 3 March 2020."),
+                   name="Synthetic Country", iso3="SYN", rid="SYN9R")
+        out = _out("<p>Transgender care: the rule applied in 2024.</p>")
+        good = json.dumps({"violations": [{
+            "field": "summary",
+            "quote": "Transgender care: the rule applied in 2024.",
+            "source_index": 0, "source_quote": "Effective 3 March 2020",
+            "kind": "date_contradicts_source"}]})
+        bad = json.dumps({"violations": [{
+            "field": "summary",
+            "quote": "Transgender care: the rule applied in 2024.",
+            "source_index": 0, "source_quote": "2020",
+            "kind": "date_contradicts_source"}]})
+        vs, info, costs, pv = _run_audit(
+            out, rec, [_stub(bad), _stub(good)])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(info["attempts"], 2)
+        self.assertEqual(len(pv.calls), 2)
+        self.assertEqual(costs, [Decimal("0.001"), Decimal("0.001")])
+        self.assertEqual(len(vs), 1)
+        self.assertTrue(vs[0]["source_quote_verified"])
+        self.assertTrue(vs[0]["blocking"])
 
 
 class TestTruncatedReplyRejected(unittest.TestCase):

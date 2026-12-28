@@ -709,6 +709,27 @@ AUDIT_BLOCKING_KINDS = frozenset({
     "ordering_inverted", "attribution_drift"})
 AUDIT_ADVISORY_KINDS = frozenset({
     "dateline_as_event_date", "dateline_only_unattributed"})
+AUDIT_SOURCE_REQUIRED_KINDS = frozenset({
+    "date_contradicts_source", "ordering_inverted", "attribution_drift"})
+_AUDIT_KINDS = AUDIT_BLOCKING_KINDS | AUDIT_ADVISORY_KINDS
+_AUDIT_FIELDS = frozenset({
+    "summary", "tangentialFactors", "localsOnly", "outOfScopeNotes"})
+
+# General date/name/auxiliary categories removed by the structural evidence
+# screen. This is not a list of review fixtures or real-unit names.
+_AUDIT_EVIDENCE_STOPWORDS = frozenset({
+    "present", "onward", "onwards", "ongoing", "current", "via",
+    "monday", "tuesday", "wednesday", "thursday", "friday",
+    "saturday", "sunday", "mon", "tue", "tues", "wed", "thu",
+    "thur", "thurs", "fri", "sat", "sun",
+    "de", "del", "della", "di", "da", "do", "das", "dos",
+    "van", "von", "der", "den", "ter", "ten", "la", "le",
+    "du", "des", "bin", "ben", "ib", "al", "el",
+    "am", "is", "are", "was", "were", "be", "been", "being",
+    "have", "has", "had", "having", "does", "did", "done",
+    "will", "would", "can", "could", "shall", "should", "may",
+    "might", "must",
+})
 
 # Month-name + year (no day), for month-precision date keys in audit quotes.
 _AUDIT_MONTH_YEAR_RE = re.compile(
@@ -723,21 +744,22 @@ _AUDIT_ATTRIBUTION_RE = re.compile(
 def _audit_evidence_fragment(text):
     """Return True for clear date-only, name-only, or context-free fragments.
 
-    This is deliberately structural, not a grammatical clause parser: remove
-    every date form recognized by the deterministic chronology gate, then
-    require non-stopword alphabetic event context to remain. Thus an isolated
-    year, full/numeric/month-precision date, date range, or capitalized-name-
-    only phrase is inadequate, while a short clause such as "effective 3 March
-    2020" retains its event context. Longer nonverbatim accusations are not
-    reclassified by this helper; existing verbatim verification still decides
-    those entries. A fully title-case clause can be rejected conservatively
-    and retried; clean and advisory records are not subject to this screen.
+    This is a structural screen, not a full grammar parser. Recognized date,
+    range, weekday, name-particle, and auxiliary-only context is removed before
+    looking for event content. A single sentence-initial content word accompanying
+    a removed date is accepted as an elliptical event/date clause (for example,
+    "Effective 3 March 2020"), while multiword all-title-case remnants remain
+    name-only fragments. The residual ambiguity is intentional: a lone
+    capitalized name plus a date is indistinguishable from that elliptical clause
+    without a grammatical parser. Longer nonverbatim accusations are not
+    reclassified by this helper; verbatim verification still decides those entries.
     """
     t = CR._chrono_norm_text(html.unescape(str(text or "")))
     t = re.sub(r"<[^>]+>", " ", t).strip()
     if not t:
         return False
     remainder = t
+    date_removed = False
     date_patterns = (
         CR._DATE_DMY, CR._DATE_MDY, CR._DATE_ISO, CR._DATE_NUM,
         CR._URL_YMD, CR._URL_YMONTHD, CR._URL_YYYYMMDD,
@@ -747,24 +769,29 @@ def _audit_evidence_fragment(text):
         _AUDIT_MONTH_YEAR_RE,
     )
     for pattern in date_patterns:
-        remainder = pattern.sub(" ", remainder)
-    remainder = re.sub(r"\b(?:" + CR._MON_RE + r")\.?(?!\w)", " ",
-                       remainder, flags=re.I)
+        remainder, count = pattern.subn(" ", remainder)
+        date_removed = date_removed or bool(count)
+    remainder, count = re.subn(
+        r"\b(?:" + CR._MON_RE + r")\.?(?!\w)", " ", remainder, flags=re.I)
+    date_removed = date_removed or bool(count)
     words = re.findall(r"[^\W\d_]+", remainder, flags=re.UNICODE)
-    content = [w for w in words if w.lower() not in CR._NON_PROPER_CAP]
+    stopwords = CR._NON_PROPER_CAP | _AUDIT_EVIDENCE_STOPWORDS
+    content = [w for w in words if w.lower() not in stopwords]
     if not content:
         return True
-    # Capitalized-name-only text (for example a place or outlet) supplies no
-    # event clause. Requiring one lowercase context word is intentionally
-    # conservative; a title-case clause may fail closed and be retried.
+    if len(content) == 1 and date_removed:
+        return False
+    # Outside that sentence-initial elliptical case, capitalization is used
+    # only for multiword/name-only remnants, not as a blanket clause veto.
     return all(w[:1].isupper() for w in content)
 
 
 def _audit_date_keys(text):
     """Normalized date keys mentioned in an audit quote: full dates as
-    (y, m, d) tuples; when the quote contains no full date, month-precision
-    keys (y, m, None). Used ONLY for deterministic duplicate/restatement
-    detection and advisory annotation -- never to weaken quote verification.
+    (y, m, d) tuples; when no full date exists, month-precision keys
+    (y, m, None), then year-precision keys (y, None, None). Used ONLY for
+    deterministic duplicate/restatement detection and advisory consistency --
+    never to weaken quote verification.
     """
     t = CR._chrono_norm_text(str(text or ""))
     full = CR._chrono_full_dates(t)
@@ -775,7 +802,24 @@ def _audit_date_keys(text):
         mo = CR._chrono_month(m.group(1))
         if mo:
             keys.add((int(m.group(2)), mo, None))
-    return keys
+    if keys:
+        return keys
+    return {(y, None, None) for y in CR._chrono_years(t)}
+
+
+def _audit_date_keys_overlap(left, right):
+    """True when normalized keys overlap at their stated precisions."""
+    for y, mo, day in left:
+        for py, pmo, pday in right:
+            if y != py:
+                continue
+            if mo is None or pmo is None:
+                return True
+            if mo != pmo:
+                continue
+            if day is None or pday is None or day == pday:
+                return True
+    return False
 
 
 def _audit_dates_covered_by(keys, published_keys):
@@ -847,98 +891,121 @@ def audit_status_category(info):
 
 def _accept_chronology_audit(entries, source_texts, prose_text,
                              published_date_keys=(), invalid_evidence=None):
-    """Strict acceptance of the audit's violations list: each kept entry is a
-    dict with a non-empty `quote`.
+    """Validate and accept an audit reply without weakening quote checks.
 
     `blocking` is True ONLY for a factual-error kind (AUDIT_BLOCKING_KINDS)
-    that quotes the source verbatim (source_quote found in that source's
-    text) AND whose dossier quote is verbatim in the prose; quote
-    verification for those kinds is unchanged. Dateline-class kinds
-    (AUDIT_ADVISORY_KINDS) never block: they are kept as advisory entries
-    (with an `advisory_reason` annotation) so dateline-only unsupported-
-    precision concerns remain visible for later evidence adjudication.
+    with adequate evidence and complete-full-string verbatim dossier and source
+    quotes. Dateline-class kinds remain visible, advisory, and nonblocking.
+    Unknown kinds and malformed entry/field/quote/kind schema invalidate the
+    attempt rather than becoming nonblocking bypasses.
 
-    Deterministic duplicate/restatement control is conservative: candidates
-    must share the kind, EXACT normalized dossier quote, normalized date keys,
-    and source_index. Different quote text is never collapsed merely because
-    its date/kind/source matches. Every entry is verified independently before
-    dedup; within an exact-restatement group the first independently blocking
-    member remains blocking and all other duplicates are non-blocking. Thus a
-    group blocks iff ANY member verifies and contributes at most one blocking
-    finding, regardless of entry order. The first entry remains the
-    `duplicate_of` primary and no entry is dropped. Entries whose quote carries
-    no date are never deduplicated.
+    Source-required factual kinds need a present, string, non-whitespace
+    source_quote. The sole empty-source residual is an EXPLICIT empty string on
+    unsupported_date: it remains visible, unverified, and nonblocking when its
+    dossier evidence is adequate. Missing, null, numeric, mistyped, and
+    whitespace-only source evidence do not qualify for that residual.
 
-    Residual recall limitation: an unsupported_date entry without a verbatim
-    source_quote remains visible with source_quote_verified=False and cannot
-    block in this semantic lane. This is not a clean verification result and
-    does not weaken quote checks; the deterministic chronology gate remains a
-    separate backstop.
+    Factual dossier/source fragment failures invalidate the attempt
+    independently of quote_verbatim. Long, structurally adequate but nonverbatim
+    accusations retain their existing visible/nonblocking behavior. Advisory
+    excerpts are not subjected to the factual fragment screen. A narrow
+    advisory dateline consistency check instead rejects verbatim dossier and
+    source evidence with disjoint normalized date keys as advisory_date_mismatch
+    for both advisory kinds; equal or precision-overlapping dates remain visible.
 
-    For factual kinds, a verbatim dossier quote with a below-threshold or
-    clear date-only/context-free `quote`/`source_quote` is inadequate evidence:
-    it cannot verify or block, and `invalid_evidence` (when supplied) receives
-    a reason so the caller can reject this AUDIT ATTEMPT and use its one
-    bounded malformed-reply retry. This does not reclassify long nonverbatim
-    accusations, advisory entries, or the documented unsupported_date empty-
-    source_quote residual.
+    Deterministic duplicate/restatement control remains conservative: candidates
+    must share kind, EXACT normalized dossier quote, normalized date keys, and
+    source_index. Every entry is verified independently before dedup; the first
+    entry remains the `duplicate_of` primary and no entry is dropped.
 
-    `published_date_keys` is an optional set of (y, m, d) keys from the
-    retained sources' structured `published` fields, used only to annotate
-    advisory entries whose asserted date equals a structured published date.
+    `published_date_keys` is an optional set of (y, m, d) keys from retained
+    sources' structured `published` fields, used only for advisory annotation.
     """
     norm_sources = [_audit_norm(t) for t in source_texts]
     norm_prose = _audit_norm(prose_text)
     published_keys = set(published_date_keys or ())
     out = []
     dedup_groups = {}
+
+    def note_invalid(field, kind, reasons):
+        if invalid_evidence is not None and reasons:
+            invalid_evidence.append({
+                "field": field, "kind": kind, "reasons": list(reasons)})
+
     for e in entries:
         if not isinstance(e, dict):
+            note_invalid("summary", "", ["entry_schema"])
             continue
+        raw_kind = e.get("kind")
+        kind = raw_kind if isinstance(raw_kind, str) else ""
+        raw_field = e.get("field", "summary")
+        field = raw_field if isinstance(raw_field, str) and raw_field else "summary"
+        invalid_reasons = []
+        if not isinstance(raw_field, str) or raw_field not in _AUDIT_FIELDS:
+            invalid_reasons.append("field_schema")
+        if not isinstance(raw_kind, str) or not raw_kind.strip():
+            invalid_reasons.append("kind_schema")
+        elif raw_kind not in _AUDIT_KINDS:
+            invalid_reasons.append("unknown_kind")
         quote = e.get("quote")
         if not isinstance(quote, str) or not quote.strip():
+            invalid_reasons.append("dossier_quote_schema")
+            note_invalid(field, kind, invalid_reasons)
             continue
-        kind = str(e.get("kind") or "")
-        field = str(e.get("field") or "summary")
         try:
             idx = int(e.get("source_index")) if e.get("source_index") is not None else None
         except (TypeError, ValueError):
             idx = None
-        sq = e.get("source_quote") if isinstance(e.get("source_quote"), str) else ""
+        source_present = "source_quote" in e
+        raw_sq = e.get("source_quote")
+        sq = raw_sq if isinstance(raw_sq, str) else ""
         nq, nsq = _audit_norm(quote), _audit_norm(sq)
         factual = kind in AUDIT_BLOCKING_KINDS
-        quote_fragment = bool(factual and nq and (
+        quote_fragment = bool(factual and (
             len(nq) < AUDIT_EVIDENCE_MIN_CHARS
             or _audit_evidence_fragment(quote)))
         source_fragment = bool(factual and nsq and (
             len(nsq) < AUDIT_EVIDENCE_MIN_CHARS
             or _audit_evidence_fragment(sq)))
-        source_verbatim = False
-        if len(nsq) >= AUDIT_EVIDENCE_MIN_CHARS:
+        if quote_fragment:
+            invalid_reasons.append("dossier_quote_fragment")
+        if source_fragment:
+            invalid_reasons.append("source_quote_fragment")
+        if factual and kind in AUDIT_SOURCE_REQUIRED_KINDS:
+            if not source_present or not isinstance(raw_sq, str):
+                invalid_reasons.append("source_quote_schema")
+            elif not raw_sq.strip() and not source_fragment:
+                invalid_reasons.append("source_quote_fragment")
+        elif kind == "unsupported_date":
+            if not source_present or not isinstance(raw_sq, str):
+                invalid_reasons.append("source_quote_schema")
+            elif raw_sq and not raw_sq.strip():
+                invalid_reasons.append("source_quote_fragment")
+
+        # Keep raw full-string verification separate from adequacy so the
+        # narrow advisory consistency check can recognize a short exact date.
+        source_full_string = False
+        if nsq:
             if idx is not None and 0 <= idx < len(norm_sources) \
                     and nsq in norm_sources[idx]:
-                source_verbatim = True
+                source_full_string = True
             elif any(nsq in t for t in norm_sources):
-                source_verbatim = True
+                source_full_string = True
+        source_verbatim = bool(
+            len(nsq) >= AUDIT_EVIDENCE_MIN_CHARS and source_full_string)
         quote_verbatim = bool(nq) and nq in norm_prose
         quote_verified = quote_verbatim and not quote_fragment
         source_verified = source_verbatim and not source_fragment
-        # Narrow fail-closed trigger: only a VERIFIED dossier finding with
-        # structurally inadequate evidence invalidates the attempt. Other
-        # unverified model accusations keep their existing visible/nonblocking
-        # behavior instead of flooding the malformed-retry lane.
-        evidence_invalid = bool(quote_verbatim and factual
-                                and (quote_fragment or source_fragment))
-        invalid_reasons = []
-        if evidence_invalid:
-            if quote_fragment:
-                invalid_reasons.append("dossier_quote_fragment")
-            if source_fragment:
-                invalid_reasons.append("source_quote_fragment")
-            if invalid_evidence is not None:
-                invalid_evidence.append({
-                    "field": field, "kind": kind,
-                    "reasons": list(invalid_reasons)})
+        dates = _audit_date_keys(quote)
+        if (kind in AUDIT_ADVISORY_KINDS and quote_verbatim
+                and source_full_string):
+            source_dates = _audit_date_keys(sq)
+            if (dates and source_dates
+                    and not _audit_date_keys_overlap(dates, source_dates)):
+                invalid_reasons.append("advisory_date_mismatch")
+
+        evidence_invalid = bool(invalid_reasons)
+        note_invalid(field, kind, invalid_reasons)
         blocking = bool(factual and source_verified and quote_verified
                         and not evidence_invalid)
         rec = {"field": field,
@@ -951,7 +1018,6 @@ def _accept_chronology_audit(entries, source_texts, prose_text,
                "blocking": blocking}
         if evidence_invalid:
             rec["evidence_invalid"] = invalid_reasons
-        dates = _audit_date_keys(quote)
         if kind in AUDIT_ADVISORY_KINDS:
             rec["advisory"] = True
             if dates and _AUDIT_ATTRIBUTION_RE.search(quote):
@@ -1094,7 +1160,7 @@ def chronology_audit_violations(out, rec, add_cost, info=None,
                 parsed["violations"], source_texts, prose, published_keys,
                 invalid_evidence)
             if invalid_evidence:
-                # Inadequate factual evidence is a malformed AUDIT ATTEMPT,
+                # Invalid evidence or schema is a malformed AUDIT ATTEMPT,
                 # never an ok/clean result. Use the same single bounded retry
                 # and cost accounting as other malformed/truncated replies.
                 info.update(status="malformed_reply:evidence_invalid",
