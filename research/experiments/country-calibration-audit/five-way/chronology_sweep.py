@@ -21,14 +21,19 @@ Paid-audit safety: credential via provider_models (OPENROUTER_KEY env, else
 /tmp/.openrouter_key); --audit FAILS FAST nonzero with no credential (no
 dummy-key default). Decimal per-record accounting, --max-usd cap (default
 $5, checked before each record), per-record output flush (partial output
-survives cap abort; --out doubles as resumable record). Nonzero exit on
+survives a cap abort). There is NO resume: a rerun re-audits from the
+first target, so use a fresh --out path for each run. Nonzero exit on
 bad --ids, no credential, cap abort, any non-ok audit status
-(malformed/transport/unknown_charge), or any blocking violation. Summary
-distinguishes clean/violations/malformed/transport/unknown_charge.
+(malformed/transport/unknown_charge), or any blocking violation;
+advisory-only (dateline-class) findings are recorded in the output and
+counted as advisory_only but do not fail the sweep. Summary distinguishes
+clean/advisory_only/violations(blocking)/malformed/transport/unknown_charge.
 
 Run: python3 chronology_sweep.py [--out PATH] [--audit] [--all] [--ids ...]
      [--max-usd N]
-Default out: /tmp/wcape-forensics/cascade8-sweep.json
+Default out: /tmp/wcape-forensics/cascade9-sweep.json (deliberately NOT the
+CASCADE-8 artifact path, so a default run cannot overwrite
+cascade8-sweep.json)
 """
 from __future__ import annotations
 import argparse
@@ -46,7 +51,7 @@ import dossier_quality_cascade as C  # noqa: E402
 import provider_models as PM  # noqa: E402
 
 ROOT = HERE.parents[3]
-DEFAULT_OUT = Path("/tmp/wcape-forensics/cascade8-sweep.json")
+DEFAULT_OUT = Path("/tmp/wcape-forensics/cascade9-sweep.json")
 DEFAULT_MAX_USD = Decimal("5")
 _PROB_RE = re.compile(
     r"^stage1_chronology:(\w+): unsupported date '([^']+)' \((.*)\)$")
@@ -255,22 +260,33 @@ def audit_targets(out, countries, admin1, mode, ids=None):
 
 
 def _audit_summary(audit_records, total_cost):
-    counts = {"clean": 0, "violations": 0, "malformed_reply": 0,
-              "transport_failure": 0, "unknown_charge": 0}
+    # Partition audited records: clean (ok, no findings), advisory_only
+    # (ok, findings but none blocking -- the dateline-class precision
+    # concerns kept visible for later evidence adjudication), violations
+    # (ok, at least one blocking finding), plus the non-ok audit statuses.
+    counts = {"clean": 0, "advisory_only": 0, "violations": 0,
+              "malformed_reply": 0, "transport_failure": 0,
+              "unknown_charge": 0}
     for r in audit_records:
         cat = C.audit_status_category(r.get("info") or {})
         if cat != "ok":
             counts[cat] = counts.get(cat, 0) + 1
         elif r.get("violations"):
-            counts["violations"] += 1
+            if any(v.get("blocking") for v in r["violations"]):
+                counts["violations"] += 1
+            else:
+                counts["advisory_only"] += 1
         else:
             counts["clean"] += 1
+    all_vs = [v for r in audit_records for v in (r.get("violations") or [])]
     return {"total_cost_usd": str(total_cost), "counts": counts,
             "n_audited": len(audit_records),
             "n_blocking_records": sum(
                 1 for r in audit_records
                 if any(v.get("blocking")
-                       for v in (r.get("violations") or [])))}
+                       for v in (r.get("violations") or []))),
+            "n_blocking_findings": sum(1 for v in all_vs if v.get("blocking")),
+            "n_advisory_findings": sum(1 for v in all_vs if v.get("advisory"))}
 
 
 def _audit_mode(out, countries, admin1, mode, ids, max_usd, out_path):
@@ -315,7 +331,7 @@ def _audit_mode(out, countries, admin1, mode, ids, max_usd, out_path):
                       "audit_status": C.audit_status_category(info)})
         out["audit"]["total_cost_usd"] = str(total_cost)
         out["audit"]["counts"] = _audit_summary(audit, total_cost)["counts"]
-        _write_out(out_path, out)  # per-record flush / resumable partial
+        _write_out(out_path, out)  # per-record flush (partial output survives a cap abort; NO resume: a rerun starts from the first target)
     summary = _audit_summary(audit, total_cost)
     out["audit"].update(summary)
     if aborted:
@@ -413,8 +429,11 @@ def main(argv=None):
         c = summary["counts"]
         print(f"audit mode={out['audit'].get('mode')} "
               f"n_audited={summary['n_audited']} "
-              f"clean={c.get('clean', 0)} violations={c.get('violations', 0)} "
+              f"clean={c.get('clean', 0)} "
+              f"advisory_only={c.get('advisory_only', 0)} "
+              f"violations={c.get('violations', 0)} "
               f"blocking_records={summary['n_blocking_records']} "
+              f"advisory_findings={summary.get('n_advisory_findings', 0)} "
               f"malformed={c.get('malformed_reply', 0)} "
               f"transport_failure={c.get('transport_failure', 0)} "
               f"unknown_charge={c.get('unknown_charge', 0)} "

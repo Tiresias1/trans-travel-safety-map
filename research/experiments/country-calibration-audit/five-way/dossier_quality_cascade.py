@@ -636,40 +636,110 @@ def derive_blind_source_summaries(rec, add_cost):
     return merged, info
 
 
-# ---- CASCADE-8 semantic chronology audit (cheap model, paid only when invoked) ----
+# ---- CASCADE-8/9 semantic chronology audit (cheap model, paid only when invoked) ----
 # The deterministic gate (consolidate_record.chronology_grounding_problems)
 # cannot see subject linkage or report-date semantics (the Missouri ordering/
 # attribution class). This cheap-model audit is the safety net: it reads the
 # visible prose against the numbered retained source inventory (record kept
 # sources plus, for ADM1, the parent context the deterministic gate
 # accepts -- chronology_parent_context(parent)) and returns JSON
-# violations with verbatim quotes. A violation counts as
-# BLOCKING only when it quotes the conflicting source verbatim (and its dossier
-# quote appears verbatim in the prose); everything else is logged for review.
+# violations with verbatim quotes.
+#
+# CASCADE-9 precision refinement (early adjudication of the first audited
+# records): blocking is reserved for kinds that imply a factual error
+# (AUDIT_BLOCKING_KINDS) and still requires BOTH quotes verbatim. Dateline-
+# class kinds (AUDIT_ADVISORY_KINDS) are precision/provenance concerns: over
+# half of dateline-only date reuses in the dossier corpus are legitimate
+# report-date attributions ("as of <date> in <outlet>", "reported on <date>",
+# "last updated <date>"), so they are kept VISIBLE in the audit output as
+# advisory entries for later evidence adjudication but never block. The
+# prompt states the report-attribution and structured-"published" exceptions
+# explicitly and caps the reply (most material first) to reduce truncation.
 # Paid calls happen ONLY when this function is explicitly invoked (regen lanes /
 # an explicit --audit sweep), never on import or in offline tests.
 _CHRONOLOGY_AUDIT_SYSTEM = (
     "You audit a trans-visitor travel-safety dossier for chronology grounding "
     "and attribution errors.")
 _CHRONOLOGY_AUDIT_PROMPT = """Audit the DOSSIER against the SOURCE INVENTORY the writer saw.
-Report ONLY chronology / attribution violations. Kinds:
+Report ONLY chronology / attribution violations: at most 8, most material
+first (factual-error kinds before advisory dateline-class kinds).
+Factual-error kinds:
 - unsupported_date: the dossier states a date no source supports.
 - date_contradicts_source: the dossier's date differs from the date a source states for that event.
-- dateline_as_event_date: a source's leading publication dateline (e.g. "NewsHour report (29 August 2023): ...") is asserted as the event date.
 - ordering_inverted: the chronology puts an alleged cause AFTER its effect, or moves a step under a later decision it does not answer (e.g. an appeal of one ruling described after a later ruling).
 - attribution_drift: a step/statement is attributed to the wrong decision, actor or date.
+Advisory kinds (precision/provenance concerns, reviewed separately):
+- dateline_as_event_date: a source's leading publication dateline is asserted as an exact event date that the source body does not itself state.
+- dateline_only_unattributed: a date supported only by a publication dateline, with no explicit report attribution in the dossier sentence.
+NOT violations:
+- A date explicitly attached to the report or outlet is a report-date attribution, not an event date: "as of 4 May 2021 in the Example Times", "reported on 8 January 2026", "last updated 12 March 2026", "according to the Example Times", "in a 2025 chapter". Do not report these.
+- A date equal to the source's structured "published" value, when no retained source states a different event date, is not a violation.
+- A leading parenthetical dateline in a source summary is the REPORT's publication date, never the date of the event it reports; flag only a dossier sentence that asserts such a dateline as an event date.
 Rules:
-- A leading parenthetical dateline in a source summary is the REPORT's publication date, never the date of the event it reports.
 - Do not use outside world knowledge as support; only the SOURCE INVENTORY counts.
 - Report a violation only when you can quote the dossier VERBATIM in "quote" and, when a source bears on it, quote that source VERBATIM in "source_quote" with its 0-based "source_index" in the inventory below.
 - Return {"violations": []} when the dossier is clean. No prose, no fences.
-Return ONLY JSON: {"violations": [{"field": "summary|tangentialFactors|localsOnly|outOfScopeNotes", "quote": "<verbatim dossier sentence>", "source_index": <int or null>, "source_quote": "<verbatim source excerpt or empty>", "kind": "unsupported_date|date_contradicts_source|dateline_as_event_date|ordering_inverted|attribution_drift"}]}"""
+Return ONLY JSON: {"violations": [{"field": "summary|tangentialFactors|localsOnly|outOfScopeNotes", "quote": "<verbatim dossier sentence>", "source_index": <int or null>, "source_quote": "<verbatim source excerpt or empty>", "kind": "unsupported_date|date_contradicts_source|ordering_inverted|attribution_drift|dateline_as_event_date|dateline_only_unattributed"}]}"""
 
 
 def _audit_norm(text):
     t = html.unescape(str(text or ""))
     t = re.sub(r"<[^>]+>", " ", t)
     return re.sub(r"\s+", " ", t).strip().lower()
+
+
+# Kinds that imply a factual error and can block a write, but ONLY when both
+# the dossier quote and the source quote verify verbatim (quote verification
+# is unchanged for these kinds). Dateline-class kinds are advisory: they stay
+# visible in the audit output for later evidence adjudication but never block.
+AUDIT_BLOCKING_KINDS = frozenset({
+    "unsupported_date", "date_contradicts_source",
+    "ordering_inverted", "attribution_drift"})
+AUDIT_ADVISORY_KINDS = frozenset({
+    "dateline_as_event_date", "dateline_only_unattributed"})
+
+# Month-name + year (no day), for month-precision date keys in audit quotes.
+_AUDIT_MONTH_YEAR_RE = re.compile(
+    r"\b(" + CR._MON_RE + r")\.?,?\s+(\d{4})(?!\d)", re.I)
+# Explicit report-date attribution phrasing in a dossier sentence.
+_AUDIT_ATTRIBUTION_RE = re.compile(
+    r"\b(as of|reported (?:on|in)|last updated?|according to|"
+    r"published (?:on|in)|in (?:a|an) \d{4} (?:chapter|report|article|study))\b",
+    re.I)
+
+
+def _audit_date_keys(text):
+    """Normalized date keys mentioned in an audit quote: full dates as
+    (y, m, d) tuples; when the quote contains no full date, month-precision
+    keys (y, m, None). Used ONLY for deterministic duplicate/restatement
+    detection and advisory annotation -- never to weaken quote verification.
+    """
+    t = CR._chrono_norm_text(str(text or ""))
+    full = CR._chrono_full_dates(t)
+    if full:
+        return set(full)
+    keys = set()
+    for m in _AUDIT_MONTH_YEAR_RE.finditer(t):
+        mo = CR._chrono_month(m.group(1))
+        if mo:
+            keys.add((int(m.group(2)), mo, None))
+    return keys
+
+
+def _audit_dates_covered_by(keys, published_keys):
+    """True when every date key in `keys` is matched by a structured
+    `published` date key at equal or finer precision (a (y, m, None) quote
+    key matches any (y, m, d) published key for the same month)."""
+    if not keys:
+        return False
+    for k in keys:
+        y, mo, d = k
+        if d is None:
+            if not any(py == y and pm == mo for py, pm, _pd in published_keys):
+                return False
+        elif k not in published_keys:
+            return False
+    return True
 
 
 def _chronology_inventory(rec, parent_ctx=""):
@@ -723,15 +793,36 @@ def audit_status_category(info):
     return "malformed_reply"
 
 
-def _accept_chronology_audit(entries, source_texts, prose_text):
+def _accept_chronology_audit(entries, source_texts, prose_text,
+                             published_date_keys=()):
     """Strict acceptance of the audit's violations list: each kept entry is a
-    dict with a non-empty `quote`. `blocking` is True ONLY for a
-    high-confidence violation that quotes the source verbatim (source_quote
-    found in that source's text) AND whose dossier quote is verbatim in the
-    prose; low-confidence entries are kept for logging but never block."""
+    dict with a non-empty `quote`.
+
+    `blocking` is True ONLY for a factual-error kind (AUDIT_BLOCKING_KINDS)
+    that quotes the source verbatim (source_quote found in that source's
+    text) AND whose dossier quote is verbatim in the prose; quote
+    verification for those kinds is unchanged. Dateline-class kinds
+    (AUDIT_ADVISORY_KINDS) never block: they are kept as advisory entries
+    (with an `advisory_reason` annotation) so dateline-only unsupported-
+    precision concerns remain visible for later evidence adjudication.
+
+    Deterministic duplicate/restatement control: entries sharing the same
+    kind, the same normalized date keys in the dossier quote, and the same
+    source_index are restatements of one defect (e.g. a date asserted in
+    `summary` and repeated in `outOfScopeNotes`); the first is kept as the
+    primary and later ones are marked `duplicate_of` and never block.
+    Entries whose quote carries no date are never deduplicated, and no fuzzy
+    matching is used, so distinct defects stay distinct and auditable.
+
+    `published_date_keys` is an optional set of (y, m, d) keys from the
+    retained sources' structured `published` fields, used only to annotate
+    advisory entries whose asserted date equals a structured published date.
+    """
     norm_sources = [_audit_norm(t) for t in source_texts]
     norm_prose = _audit_norm(prose_text)
+    published_keys = set(published_date_keys or ())
     out = []
+    seen = {}
     for e in entries:
         if not isinstance(e, dict):
             continue
@@ -754,12 +845,31 @@ def _accept_chronology_audit(entries, source_texts, prose_text):
             elif any(nsq in t for t in norm_sources):
                 source_verified = True
         quote_verified = bool(nq) and nq in norm_prose
-        out.append({"field": field, "quote": quote.strip()[:600],
-                    "source_index": idx, "kind": kind,
-                    "source_quote": sq.strip()[:600] if sq else "",
-                    "source_quote_verified": source_verified,
-                    "quote_verified": quote_verified,
-                    "blocking": bool(source_verified and quote_verified)})
+        blocking = bool(kind in AUDIT_BLOCKING_KINDS
+                        and source_verified and quote_verified)
+        rec = {"field": field, "quote": quote.strip()[:600],
+               "source_index": idx, "kind": kind,
+               "source_quote": sq.strip()[:600] if sq else "",
+               "source_quote_verified": source_verified,
+               "quote_verified": quote_verified,
+               "blocking": blocking}
+        dates = _audit_date_keys(quote)
+        if kind in AUDIT_ADVISORY_KINDS:
+            rec["advisory"] = True
+            if dates and _AUDIT_ATTRIBUTION_RE.search(quote):
+                rec["advisory_reason"] = "report_date_attribution"
+            elif _audit_dates_covered_by(dates, published_keys):
+                rec["advisory_reason"] = "matches_structured_published"
+            else:
+                rec["advisory_reason"] = "dateline_only_unsupported_precision"
+        if dates:
+            key = (kind, tuple(sorted(dates)), idx)
+            if key in seen:
+                rec["duplicate_of"] = seen[key]
+                rec["blocking"] = False
+            else:
+                seen[key] = len(out)
+        out.append(rec)
     return out
 
 
@@ -767,30 +877,46 @@ def chronology_audit_violations(out, rec, add_cost, info=None,
                                 parent_ctx=""):
     """CASCADE semantic chronology audit (cheap model, PAID).
 
-    One PM.call_chronology_audit ("mimo", bounded 8,000-token low-effort
+    One PM.call_chronology_audit ("mimo", bounded 12,000-token low-effort
     adapter -- NOT the 24,000-token generation lane, whose truncation at the
-    cap produced CASCADE-8 malformed audits) call over the record's visible
-    prose and the numbered source inventory (record kept sources plus, for
-    ADM1, the chronology_parent_context(parent) text appended as a further
-    numbered entry -- matching the deterministic gate/writer context as
-    closely as the audit inventory can). Returns accepted violation dicts
-    (each with `blocking`). `add_cost(Decimal)` is called immediately after
-    each provider call returns (before any parsing, same as the other paid
-    lanes); every attempt's cost is accounted, including malformed replies.
-    One bounded retry on a malformed/empty audit reply only (never on a
+    cap produced CASCADE-8 malformed audits; 12,000 is above the 8,000-token
+    truncation observed in the CASCADE-9 early adjudication and well below
+    the generation lane) call over the record's visible prose and the
+    numbered source inventory (record kept sources plus, for ADM1, the
+    chronology_parent_context(parent) text appended as a further numbered
+    entry -- matching the deterministic gate/writer context as closely as
+    the audit inventory can). Returns accepted violation dicts (each with
+    `blocking`; dateline-class kinds are advisory and never block).
+    `add_cost(Decimal)` is called immediately after each provider call
+    returns (before any parsing, same as the other paid lanes); every
+    attempt's cost is accounted, including malformed replies. One bounded
+    retry on a malformed/empty/TRUNCATED audit reply only (never on a
     transport failure or unknown charge, where the charge state is
-    unknown). `info` always records `audit_status` (ok / malformed_reply /
-    transport_failure / unknown_charge), the last attempt's `status`/
-    `usage`, `attempts`, and COST total for the audit. Non-ok outcomes
-    return [] (never crash); whether a non-ok audit blocks a write is the
-    CALLER's decision -- audit-required lanes (CASCADE9) MUST treat any
-    non-ok audit_status as non-clean (fail closed), and the chronology
-    sweep reports/exits nonzero on it. Callers route blocking violations
-    to the bounded grounding retry; low-confidence entries are logged and
-    never block."""
+    unknown). A reply is treated as truncated when the raw provider
+    finish_reason is "length", or -- when no finish_reason is reported --
+    when usage output_tokens reach the adapter ceiling; a parseable but
+    provider-truncated reply is NEVER accepted as clean. `info` always
+    records `audit_status` (ok / malformed_reply / transport_failure /
+    unknown_charge), the last attempt's `status`/`usage`/`finish_reason`,
+    `attempts`, and COST total for the audit. Non-ok outcomes return []
+    (never crash); whether a non-ok audit blocks a write is the CALLER's
+    decision -- audit-required lanes (CASCADE9) MUST treat any non-ok
+    audit_status as non-clean (fail closed), and the chronology sweep
+    reports/exits nonzero on it. Callers route blocking violations to the
+    bounded grounding retry; advisory and low-confidence entries are logged
+    and never block."""
     if info is None:
         info = {}
     kept_lines, source_texts = _chronology_inventory(rec, parent_ctx)
+    # Structured `published` date keys of the writer-visible kept sources,
+    # used only to annotate advisory dateline-class entries whose asserted
+    # date equals a structured published date (annotation, never a gate).
+    published_keys = set()
+    kept_sources, _dropped = CR.relevant_claims(rec or {})
+    for s in kept_sources:
+        if isinstance(s, dict):
+            published_keys |= CR._chrono_full_dates(
+                str(s.get("published") or ""))
     prose = _audit_norm(CR._chrono_norm_text(" \n ".join(
         str(out.get(k) or "") for k in VISIBLE_FIELDS)))
     user = (f"{_CHRONOLOGY_AUDIT_PROMPT}\n\nDOSSIER PROSE:\n{prose}\n\n"
@@ -822,12 +948,26 @@ def chronology_audit_violations(out, rec, add_cost, info=None,
         add_cost(Decimal(str(usage["cost_usd"])))  # before parsing
         total_cost += Decimal(str(usage["cost_usd"]))
         parsed = None
+        finish_reason = None
         try:
             raw = json.loads(res["raw_response"])
-            content = ((raw.get("choices") or [{}])[0].get("message") or {}
-                       ).get("content") or ""
+            choice0 = (raw.get("choices") or [{}])[0]
+            if isinstance(choice0, dict):
+                finish_reason = choice0.get("finish_reason")
+                content = (choice0.get("message") or {}).get("content") or ""
+            else:
+                content = ""
         except Exception:
             content = ""
+        if finish_reason is None:
+            finish_reason = res.get("finish_reason")
+        # Provider truncation: never accept a parseable-but-cut-off reply as
+        # clean. Primary signal is the raw finish_reason; when the provider
+        # reports none, fall back to usage output_tokens at the ceiling.
+        out_tokens = usage.get("output_tokens")
+        truncated = (finish_reason == "length") or (
+            finish_reason is None and isinstance(out_tokens, int)
+            and out_tokens >= PM.AUDIT_MAX_TOKENS)
         if content:
             try:
                 parsed = json.loads(content)
@@ -838,19 +978,27 @@ def chronology_audit_violations(out, rec, add_cost, info=None,
                         parsed = json.loads(m.group(0))
                     except Exception:
                         parsed = None
-        if isinstance(parsed, dict) and isinstance(parsed.get("violations"), list):
+        if (not truncated and isinstance(parsed, dict)
+                and isinstance(parsed.get("violations"), list)):
             violations = _accept_chronology_audit(
-                parsed["violations"], source_texts, prose)
+                parsed["violations"], source_texts, prose, published_keys)
             info["usage"] = usage
             info.update(status="ok", audit_status="ok",
                         attempts=attempts, cost_usd=str(total_cost))
             info["n_violations"] = len(violations)
             info["n_blocking"] = sum(1 for v in violations if v.get("blocking"))
+            info["n_advisory"] = sum(
+                1 for v in violations if v.get("advisory"))
             if attempts > 1:
                 info["retried"] = True
             return violations
-        # malformed/empty reply: one bounded retry, then non-clean.
-        info.update(status="malformed_reply", usage=usage)
+        # malformed/empty/truncated reply: one bounded retry, then non-clean.
+        info.update(status=("malformed_reply:truncated" if truncated
+                            else "malformed_reply"), usage=usage)
+        if finish_reason is not None:
+            info["finish_reason"] = finish_reason
+        if truncated:
+            info["truncated"] = True
         if attempt == 2:
             info.update(audit_status="malformed_reply",
                         attempts=attempts, cost_usd=str(total_cost))

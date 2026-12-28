@@ -1,0 +1,531 @@
+#!/usr/bin/env python3
+"""Offline CASCADE-9 audit-precision/refinement regression tests.
+
+Controls (all offline mocks; OPENROUTER_KEY=dummy only in the test command
+environment; no network, no credentials, no data writes):
+  1. Explicit report-date attributions ("as of <date> in <outlet>",
+     "reported on <date>", "last updated <date>") never become blocking
+     dateline hits; dateline-class concerns stay VISIBLE as advisory
+     entries for later evidence adjudication (never dropped).
+  2. Structured-published and month-precision (date-only) edge cases are
+     annotated, advisory, non-blocking.
+  3. Deterministic duplicate/restatement control (same kind + same
+     normalized date keys + same source_index); no fuzzy dedup; date-less
+     entries are never deduplicated; distinct defects stay distinct.
+  4. Missouri-shaped blocking recall: factual-error kinds still block with
+     verified quotes; quote verification is NOT weakened for them.
+  5. Provider-truncated replies (raw finish_reason "length", or usage
+     output_tokens at the adapter ceiling when no finish_reason is
+     reported) are never accepted as clean -- even when parseable; one
+     bounded retry and full cost accounting are preserved.
+  6. Bounded adapter settings (ceiling above the observed 8,000-token
+     truncation, well below the 24,000 generation lane) and concise bounded
+     prompt instructions (most-material-first cap, attribution exceptions),
+     with no real-unit names in the production prompt.
+Run: OPENROUTER_KEY=dummy python3 -m pytest test_cascade9_audit_refinement.py -q
+"""
+from __future__ import annotations
+import json, sys, unittest
+from decimal import Decimal
+from pathlib import Path
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parents[3] / "tools"))
+import dossier_quality_cascade as C
+import consolidate_record as CR
+import chronology_sweep as S
+import provider_models as PM
+
+
+def _src(summary, url="https://example.org/a", published=None, title="Report"):
+    d = {"url": url, "title": title, "summary": summary}
+    if published is not None:
+        d["published"] = published
+    return d
+
+
+def _rec(*sources, name="Testland Province", iso3="TST", rid="ridR"):
+    return {"name": name, "iso3": iso3, "rec_id": rid, "sources": list(sources)}
+
+
+def _out(summary="", **kw):
+    base = {
+        "summary": summary or "<p>Transgender policy is otherwise unremarkable.</p>",
+        "tangentialFactors": "<p>Regional context without dated claims.</p>",
+        "localsOnly": "<p>Local practice without dated claims.</p>",
+        "outOfScopeNotes": "<p>No conflicting dates noted.</p>",
+        "blindSummary": "<p>A regional rule applies to visitors.</p>",
+        "blindTangential": "<p>Regional context for visitors.</p>",
+        "blindLocalsOnly": "<p>Local practice for visitors.</p>",
+        "blindOutOfScope": "<p>No conflicting dates noted.</p>",
+    }
+    base.update(kw)
+    return base
+
+
+def _stub(content, cost="0.001", finish_reason=None, output_tokens=1):
+    choice = {"message": {"content": content}}
+    if finish_reason is not None:
+        choice["finish_reason"] = finish_reason
+    return {"raw_response": json.dumps({"choices": [choice]}),
+            "usage": {"cost_usd": cost, "input_tokens": 1,
+                      "output_tokens": output_tokens}}
+
+
+class _AuditStub:
+    """Context manager replacing C.PM.call_chronology_audit with a scripted
+    stub (offline mock; no network)."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def __enter__(self):
+        def fake(_m, _s, user):
+            self.calls.append(user)
+            r = self.replies[min(len(self.calls) - 1, len(self.replies) - 1)]
+            if isinstance(r, Exception):
+                raise r
+            return r
+        self._orig = C.PM.call_chronology_audit
+        C.PM.call_chronology_audit = fake
+        return self
+
+    def __exit__(self, *exc):
+        C.PM.call_chronology_audit = self._orig
+        return False
+
+
+def _run_audit(out, rec, replies, parent_ctx=""):
+    costs, info = [], {}
+    with _AuditStub(replies) as pv:
+        vs = C.chronology_audit_violations(out, rec, costs.append, info,
+                                           parent_ctx)
+    return vs, info, costs, pv
+
+
+# ---- Missouri-shaped control fixture (TEST/CONTROL only) ----
+_QUOTE_MO = ("A judge denied a preliminary injunction on 29 August 2023, so "
+             "the statute took effect on schedule.")
+_MO_REC = _rec(
+    _src("Transgender care: PBS NewsHour report (29 August 2023, St Louis): "
+         "the Act took effect 28 August 2023."),
+    _src("Transgender care: trial ruling on 25 November 2024 upheld the law; "
+         "counsel said they would appeal."),
+    _src("Transgender care: state supreme court affirmed on 13 January 2026."),
+    name="Control Province", iso3="CTL", rid="MOCTL9R")
+_MO_OUT = _out("<p>Transgender care policy: the Act took effect on 28 August 2023. "
+               + _QUOTE_MO +
+               " After the 13 January 2026 affirmance, counsel said they would appeal.</p>")
+
+
+class TestReportAttributionAdvisory(unittest.TestCase):
+    def test_as_of_outlet_attribution_never_blocking_but_visible(self):
+        quote = ("Trans activists were still mapping remaining challenges "
+                 "as of 4 May 2021 in the Example Times.")
+        rec = _rec(_src("Transgender rights: Example Times (4 May 2021): "
+                        "activists map remaining challenges.",
+                        url="https://example.org/times/challenges"))
+        out = _out("<p>" + quote + "</p>")
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": quote, "source_index": 0,
+            "source_quote": "Example Times (4 May 2021): activists map remaining challenges",
+            "kind": "dateline_as_event_date"}]})
+        vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(len(vs), 1)  # visible, not dropped
+        v = vs[0]
+        # quotes still verify verbatim -- precision comes from kind gating,
+        # not from weakened quote verification
+        self.assertTrue(v["quote_verified"])
+        self.assertTrue(v["source_quote_verified"])
+        self.assertFalse(v["blocking"])
+        self.assertTrue(v["advisory"])
+        self.assertEqual(v["advisory_reason"], "report_date_attribution")
+        self.assertEqual(info["n_blocking"], 0)
+        self.assertEqual(info["n_advisory"], 1)
+
+    def test_attribution_phrasings_annotated(self):
+        rec = _rec(_src("Transgender rights: Example Times (4 May 2021): "
+                        "activists map remaining challenges."))
+        _lines, texts = C._chronology_inventory(rec)
+        prose = " ".join([
+            "Activists mapped challenges as of 4 May 2021 in the Example Times.",
+            "The rule was reported on 8 January 2026 by the Example Times.",
+            "The guidance was last updated 12 March 2026.",
+        ])
+        entries = [
+            {"quote": "Activists mapped challenges as of 4 May 2021 in the Example Times.",
+             "source_index": 0, "source_quote": "activists map remaining challenges",
+             "kind": "dateline_as_event_date"},
+            {"quote": "The rule was reported on 8 January 2026 by the Example Times.",
+             "source_index": 0, "source_quote": "activists map remaining challenges",
+             "kind": "dateline_as_event_date"},
+            {"quote": "The guidance was last updated 12 March 2026.",
+             "source_index": 0, "source_quote": "activists map remaining challenges",
+             "kind": "dateline_only_unattributed"},
+        ]
+        vs = C._accept_chronology_audit(entries, texts, prose)
+        self.assertEqual(len(vs), 3)
+        for v in vs:
+            self.assertFalse(v["blocking"])
+            self.assertTrue(v["advisory"])
+            self.assertEqual(v["advisory_reason"], "report_date_attribution")
+
+
+class TestStructuredPublishedEdge(unittest.TestCase):
+    def test_date_equal_to_structured_published_advisory_annotated(self):
+        quote = "On 29 May 2018 the court awarded seven transgender inmates damages."
+        rec = _rec(_src("Transgender care: Example Daily (29 May 2018): the court "
+                        "awarded seven inmates damages.",
+                        published="2018-05-29"))
+        out = _out("<p>" + quote + "</p>")
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": quote, "source_index": 0,
+            "source_quote": "the court awarded seven inmates damages",
+            "kind": "dateline_as_event_date"}]})
+        vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
+        self.assertEqual(len(vs), 1)
+        v = vs[0]
+        self.assertTrue(v["quote_verified"])
+        self.assertTrue(v["source_quote_verified"])
+        self.assertFalse(v["blocking"])
+        self.assertTrue(v["advisory"])
+        self.assertEqual(v["advisory_reason"], "matches_structured_published")
+
+
+class TestDateOnlyPrecisionAdvisory(unittest.TestCase):
+    def test_month_precision_dateline_only_stays_visible_advisory(self):
+        quote = ("In July 2026 the tribunal applied the discrimination "
+                 "aggravating circumstance for the first time.")
+        rec = _rec(_src("Transgender rights: Example Daily (July 2026): the tribunal "
+                        "applied the discrimination aggravating circumstance for "
+                        "the first time."))
+        out = _out("<p>" + quote + "</p>")
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": quote, "source_index": 0,
+             "source_quote": "the tribunal applied the discrimination aggravating circumstance for the first time",
+            "kind": "dateline_only_unattributed"}]})
+        vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(len(vs), 1)  # NOT silently dropped
+        v = vs[0]
+        self.assertFalse(v["blocking"])
+        self.assertTrue(v["advisory"])
+        self.assertEqual(v["advisory_reason"], "dateline_only_unsupported_precision")
+        self.assertEqual(info["n_advisory"], 1)
+        self.assertEqual(info["n_blocking"], 0)
+
+
+class TestDuplicateRestatementControl(unittest.TestCase):
+    def test_cross_field_restatement_deduped_distinct_kind_kept(self):
+        q1 = ("In July 2026 the tribunal applied the discrimination "
+              "aggravating circumstance for the first time.")
+        q2 = ("The documented outcomes include the tribunal fine of "
+              "EUR 300 (July 2026) and the earlier ruling.")
+        rec = _rec(_src("Transgender rights: Example Daily (July 2026): the tribunal "
+                        "applied the discrimination aggravating circumstance for "
+                        "the first time; the defendant was fined EUR 300."))
+        out = _out("<p>" + q1 + "</p>", outOfScopeNotes="<p>" + q2 + "</p>")
+        reply = json.dumps({"violations": [
+            {"field": "summary", "quote": q1, "source_index": 0,
+             "source_quote": "the tribunal applied the discrimination aggravating circumstance",
+             "kind": "dateline_as_event_date"},
+            {"field": "outOfScopeNotes", "quote": q2, "source_index": 0,
+             "source_quote": "the defendant was fined EUR 300",
+             "kind": "dateline_as_event_date"},
+            {"field": "summary", "quote": q1, "source_index": 0,
+             "source_quote": "the tribunal applied the discrimination aggravating circumstance",
+             "kind": "unsupported_date"},
+        ]})
+        vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
+        self.assertEqual(len(vs), 3)  # nothing dropped
+        primary = vs[0]
+        dup = vs[1]
+        distinct = vs[2]
+        self.assertNotIn("duplicate_of", primary)
+        self.assertEqual(dup.get("duplicate_of"), 0)
+        self.assertFalse(dup["blocking"])
+        # a different kind on the same date is a DISTINCT defect: not deduped
+        self.assertNotIn("duplicate_of", distinct)
+        self.assertEqual(distinct["kind"], "unsupported_date")
+
+    def test_date_less_entries_never_deduplicated(self):
+        rec = _rec(_src("Transgender rights: a dissertation cites a newspaper "
+                        "report of a court award."))
+        _lines, texts = C._chronology_inventory(rec)
+        prose = ("It also cites the court award, recording strip searches. "
+                 "It also cites the court award, recording showering privacy.")
+        entries = [
+            {"field": "summary",
+             "quote": "It also cites the court award, recording strip searches.",
+             "source_index": 0, "source_quote": "a newspaper report of a court award",
+             "kind": "attribution_drift"},
+            {"field": "outOfScopeNotes",
+             "quote": "It also cites the court award, recording showering privacy.",
+             "source_index": 0, "source_quote": "a newspaper report of a court award",
+             "kind": "attribution_drift"},
+        ]
+        vs = C._accept_chronology_audit(entries, texts, prose)
+        self.assertEqual(len(vs), 2)
+        for v in vs:
+            self.assertNotIn("duplicate_of", v)
+            # distinct factual-error findings keep their blocking status
+            self.assertTrue(v["blocking"])
+
+
+class TestMissouriShapedBlockingRecall(unittest.TestCase):
+    def test_factual_error_kinds_still_block_with_verified_quotes(self):
+        reply = json.dumps({"violations": [
+            {"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
+             "source_quote": "the Act took effect 28 August 2023",
+             "kind": "ordering_inverted"},
+            {"field": "summary",
+             "quote": "After the 13 January 2026 affirmance, counsel said they would appeal.",
+             "source_index": 1,
+             "source_quote": "counsel said they would appeal",
+             "kind": "attribution_drift"},
+            {"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
+             "source_quote": "PBS NewsHour report (29 August 2023, St Louis)",
+             "kind": "dateline_as_event_date"},
+        ]})
+        vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, [_stub(reply)])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(len(vs), 3)
+        blocking = [v for v in vs if v["blocking"]]
+        kinds = {v["kind"] for v in blocking}
+        self.assertIn("ordering_inverted", kinds)
+        self.assertIn("attribution_drift", kinds)
+        for v in blocking:
+            self.assertIn(v["kind"], C.AUDIT_BLOCKING_KINDS)
+            self.assertTrue(v["quote_verified"])
+            self.assertTrue(v["source_quote_verified"])
+        # the dateline-class hit on the same sentence is advisory only
+        dl = [v for v in vs if v["kind"] == "dateline_as_event_date"]
+        self.assertEqual(len(dl), 1)
+        self.assertFalse(dl[0]["blocking"])
+        self.assertTrue(dl[0]["advisory"])
+        self.assertGreaterEqual(info["n_blocking"], 2)
+
+    def test_quote_verification_not_weakened_for_factual_kinds(self):
+        # same ordering_inverted claim but a NON-verbatim source quote must
+        # not block (verification unchanged for factual-error kinds)
+        reply = json.dumps({"violations": [
+            {"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
+             "source_quote": "the Act took effect 27 August 2023",
+             "kind": "ordering_inverted"}]})
+        vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, [_stub(reply)])
+        self.assertEqual(len(vs), 1)
+        self.assertFalse(vs[0]["source_quote_verified"])
+        self.assertFalse(vs[0]["blocking"])
+        self.assertEqual(info["n_blocking"], 0)
+
+    def test_blocking_restatement_deduped_primary_still_blocks(self):
+        q2 = ("The injunction was denied immediately before the statute took "
+              "effect on 29 August 2023.")
+        out = _out("<p>" + _QUOTE_MO + "</p>",
+                   outOfScopeNotes="<p>" + q2 + "</p>")
+        reply = json.dumps({"violations": [
+            {"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
+             "source_quote": "the Act took effect 28 August 2023",
+             "kind": "ordering_inverted"},
+            {"field": "outOfScopeNotes", "quote": q2, "source_index": 0,
+             "source_quote": "the Act took effect 28 August 2023",
+             "kind": "ordering_inverted"},
+        ]})
+        vs, info, costs, pv = _run_audit(out, _MO_REC, [_stub(reply)])
+        self.assertEqual(len(vs), 2)
+        self.assertTrue(vs[0]["blocking"])
+        self.assertNotIn("duplicate_of", vs[0])
+        self.assertEqual(vs[1].get("duplicate_of"), 0)
+        self.assertFalse(vs[1]["blocking"])  # no blocking-count inflation
+        self.assertEqual(info["n_blocking"], 1)
+
+
+
+class TestTruncatedReplyRejected(unittest.TestCase):
+    def _clean_rec(self):
+        return _rec(_src("Transgender care: a rule applies."))
+
+    def test_parseable_but_finish_reason_length_rejected_retried_once(self):
+        clean = json.dumps({"violations": []})
+        replies = [_stub(clean, finish_reason="length",
+                         output_tokens=PM.AUDIT_MAX_TOKENS),
+                   _stub(clean, finish_reason="length",
+                         output_tokens=PM.AUDIT_MAX_TOKENS)]
+        vs, info, costs, pv = _run_audit(_out(), self._clean_rec(), replies)
+        self.assertEqual(vs, [])
+        self.assertEqual(info["audit_status"], "malformed_reply")
+        self.assertEqual(info["attempts"], 2)
+        self.assertEqual(len(pv.calls), 2)  # one bounded retry preserved
+        self.assertTrue(info.get("truncated"))
+        self.assertEqual(info.get("finish_reason"), "length")
+        self.assertEqual(info["status"], "malformed_reply:truncated")
+        # full cost accounting for both attempts
+        self.assertEqual(costs, [Decimal("0.001"), Decimal("0.001")])
+        self.assertEqual(C.audit_status_category(info), "malformed_reply")
+
+    def test_parseable_truncated_with_blocking_content_not_accepted(self):
+        blocking_reply = json.dumps({"violations": [{
+            "field": "summary", "quote": _QUOTE_MO, "source_index": 0,
+            "source_quote": "the Act took effect 28 August 2023",
+            "kind": "ordering_inverted"}]})
+        replies = [_stub(blocking_reply, finish_reason="length"),
+                   _stub(blocking_reply, finish_reason="length")]
+        vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, replies)
+        self.assertEqual(vs, [])  # never accepted, even though parseable
+        self.assertEqual(info["audit_status"], "malformed_reply")
+
+    def test_truncated_then_clean_recovers_within_bounded_retry(self):
+        clean = json.dumps({"violations": []})
+        replies = [_stub("garbage {", finish_reason="length"),
+                   _stub(clean, finish_reason="stop")]
+        vs, info, costs, pv = _run_audit(_out(), self._clean_rec(), replies)
+        self.assertEqual(vs, [])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(info["attempts"], 2)
+        self.assertTrue(info.get("retried"))
+
+    def test_usage_ceiling_heuristic_when_no_finish_reason(self):
+        clean = json.dumps({"violations": []})
+        replies = [_stub(clean, output_tokens=PM.AUDIT_MAX_TOKENS),
+                   _stub(clean, output_tokens=PM.AUDIT_MAX_TOKENS)]
+        vs, info, costs, pv = _run_audit(_out(), self._clean_rec(), replies)
+        self.assertEqual(info["audit_status"], "malformed_reply")
+        self.assertTrue(info.get("truncated"))
+
+    def test_normal_stop_reply_accepted_clean(self):
+        clean = json.dumps({"violations": []})
+        vs, info, costs, pv = _run_audit(
+            _out(), self._clean_rec(),
+            [_stub(clean, finish_reason="stop", output_tokens=50)])
+        self.assertEqual(vs, [])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(info["attempts"], 1)
+        self.assertNotIn("truncated", info)
+
+
+class TestBoundedAdapterAndPrompt(unittest.TestCase):
+    def test_audit_ceiling_bounds(self):
+        # above the observed 8,000-token truncation, well below the 24,000
+        # generation lane
+        self.assertGreater(PM.AUDIT_MAX_TOKENS, 8000)
+        self.assertLess(PM.AUDIT_MAX_TOKENS, PM.CASCADE_MAX_TOKENS)
+        self.assertLessEqual(PM.AUDIT_MAX_TOKENS, 16000)
+
+    def test_adapter_passes_bounded_settings(self):
+        captured = {}
+        orig = PM._call
+
+        def fake(model, system_text, user_text, max_tokens=None, effort=None):
+            captured.update(model=model, max_tokens=max_tokens, effort=effort)
+            return {"raw_response": "{}", "usage": {}}
+        PM._call = fake
+        try:
+            PM.call_chronology_audit("mimo", "sys", "user")
+        finally:
+            PM._call = orig
+        self.assertEqual(captured["max_tokens"], PM.AUDIT_MAX_TOKENS)
+        self.assertEqual(captured["effort"], "low")
+        self.assertEqual(captured["model"], PM.SINGLE_MODELS["mimo"])
+
+    def test_prompt_bounded_and_general(self):
+        p = C._CHRONOLOGY_AUDIT_PROMPT
+        self.assertIn("at most 8", p)          # most-material-first cap
+        self.assertIn("most material", p)
+        self.assertIn("report-date attribution", p)  # NOT-a-violation clause
+        self.assertIn("published", p)          # structured-published exception
+        self.assertIn("dateline_only_unattributed", p)  # advisory kind visible
+        for kind in ("unsupported_date", "date_contradicts_source",
+                     "ordering_inverted", "attribution_drift",
+                     "dateline_as_event_date"):
+            self.assertIn(kind, p)
+        # no real-unit special-casing in the production prompt
+        for bad in ("Missouri", "Malta", "Iceland", "Spain", "Netherlands",
+                    "Reykjavik", "Grapevine", "MaltaToday", "Vigo"):
+            self.assertNotIn(bad, p)
+
+
+
+class TestSweepAdvisoryVisibility(unittest.TestCase):
+    def test_summary_partitions_advisory_vs_blocking(self):
+        recs = [
+            {"info": {"status": "ok"}, "violations": []},
+            {"info": {"status": "ok"},
+             "violations": [{"blocking": False, "advisory": True}]},
+            {"info": {"status": "ok"},
+             "violations": [{"blocking": True},
+                            {"blocking": False, "advisory": True}]},
+            {"info": {"status": "malformed_reply"}, "violations": []},
+        ]
+        s = S._audit_summary(recs, Decimal("0.01"))
+        self.assertEqual(s["counts"]["clean"], 1)
+        self.assertEqual(s["counts"]["advisory_only"], 1)
+        self.assertEqual(s["counts"]["violations"], 1)
+        self.assertEqual(s["counts"]["malformed_reply"], 1)
+        self.assertEqual(s["n_blocking_records"], 1)
+        self.assertEqual(s["n_blocking_findings"], 1)
+        self.assertEqual(s["n_advisory_findings"], 2)
+
+    def _run_sweep(self, country_rec, reply):
+        import tempfile, os
+        countries = {"AAA": country_rec}
+        admin1 = {}
+        out = {"records": []}
+        origc = S.PM.has_credential
+        origa = C.PM.call_chronology_audit
+        S.PM.has_credential = lambda: True
+        C.PM.call_chronology_audit = lambda m, s, u: _stub(reply)
+        fd, path = tempfile.mkstemp(suffix=".json")
+        os.close(fd)
+        try:
+            code, summary = S._audit_mode(out, countries, admin1, "ids",
+                                          ["country:AAA"], Decimal("5"), path)
+            saved = json.loads(Path(path).read_text(encoding="utf-8"))
+        finally:
+            S.PM.has_credential = origc
+            C.PM.call_chronology_audit = origa
+            Path(path).unlink(missing_ok=True)
+        return code, summary, saved
+
+    def test_advisory_only_sweep_exit_zero_and_visible(self):
+        quote = "Activists mapped challenges as of 4 May 2021 in the Example Times."
+        rec = {"name": "Alpha", "iso3": "AAA",
+               "summary": "<p>" + quote + "</p>",
+               "sources": [_src("Transgender rights: Example Times (4 May 2021): "
+                                "activists map remaining challenges.")]}
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": quote, "source_index": 0,
+            "source_quote": "activists map remaining challenges",
+            "kind": "dateline_as_event_date"}]})
+        code, summary, saved = self._run_sweep(rec, reply)
+        self.assertEqual(code, 0)  # advisory-only does not fail the sweep
+        self.assertEqual(summary["counts"]["advisory_only"], 1)
+        self.assertEqual(summary["n_advisory_findings"], 1)
+        self.assertEqual(summary["n_blocking_records"], 0)
+        rec_out = saved["audit"]["records"][0]
+        self.assertEqual(len(rec_out["violations"]), 1)  # visible in output
+        self.assertFalse(rec_out["violations"][0]["blocking"])
+        self.assertEqual(rec_out["violations"][0]["advisory_reason"],
+                         "report_date_attribution")
+
+    def test_blocking_sweep_exit_nonzero(self):
+        rec = {"name": "Alpha", "iso3": "AAA",
+               "summary": "<p>Transgender care policy: the Act took effect on 28 August 2023. "
+                          + _QUOTE_MO + "</p>",
+               "sources": list(_MO_REC["sources"])}
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": _QUOTE_MO, "source_index": 0,
+            "source_quote": "the Act took effect 28 August 2023",
+            "kind": "ordering_inverted"}]})
+        code, summary, saved = self._run_sweep(rec, reply)
+        self.assertEqual(code, 1)
+        self.assertEqual(summary["counts"]["violations"], 1)
+        self.assertEqual(summary["n_blocking_records"], 1)
+        self.assertEqual(summary["n_blocking_findings"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
+

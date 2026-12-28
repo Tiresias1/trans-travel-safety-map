@@ -45,9 +45,16 @@ def has_credential() -> bool:
 # CASCADE-9 bounded semantic-audit adapter: a tiny JSON verdict does not
 # need the 24,000-token generation lane (three CASCADE-8 audits truncated
 # at exactly 24,000 output tokens and were recorded malformed). The audit
-# lane uses 8,000 max tokens at low effort; callers add one bounded retry
-# on malformed/empty replies and fail closed on a required audit.
-AUDIT_MAX_TOKENS = 8000
+# lane first used 8,000 max tokens at low effort, but the CASCADE-9 early
+# adjudication observed provider truncation at exactly 8,000 output tokens
+# (both attempts of one record), so the ceiling is raised to 12,000 --
+# above the observed truncation point, still well below the 24,000
+# generation lane. Callers add one bounded retry on malformed/empty/
+# truncated replies and fail closed on a required audit; a reply whose raw
+# finish_reason is "length" (or whose output_tokens reach this ceiling
+# with no finish_reason reported) is treated as truncated, never accepted
+# as clean.
+AUDIT_MAX_TOKENS = 12000
 
 
 def call_chronology_audit(model_key: str, system_text: str, user_text: str) -> dict:
@@ -84,6 +91,12 @@ def _call(model: str, system_text: str, user_text: str,
     doc = json.loads(raw)
     usage = doc.get("usage") or {}
     out = {"raw_response": raw, "usage": {}}
+    choices = doc.get("choices") or []
+    if choices and isinstance(choices[0], dict):
+        # Surface the provider finish_reason so bounded lanes can reject
+        # provider-truncated replies (finish_reason "length") instead of
+        # accepting a parseable-but-cut-off reply as clean.
+        out["finish_reason"] = choices[0].get("finish_reason")
     if isinstance(usage.get("cost"), (int, float)):
         out["usage"]["cost_usd"] = format(Decimal(str(usage["cost"])), "f")
     for src, dst in (("prompt_tokens", "input_tokens"),

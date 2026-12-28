@@ -168,7 +168,10 @@ class TestMalformedAuditFailClosed(unittest.TestCase):
         finally:
             C.PM.call_chronology_audit = orig; C.PM.call_v4_cascade = origg
         self.assertEqual(used, ["audit"]); self.assertEqual(vs, [])
-        self.assertLessEqual(PM.AUDIT_MAX_TOKENS, 8000)
+        # CASCADE-9 refinement: the audit ceiling sits ABOVE the 8,000-token
+        # truncation observed in the early adjudication and well BELOW the
+        # 24,000 generation lane (bounded adapter settings).
+        self.assertGreater(PM.AUDIT_MAX_TOKENS, 8000)
         self.assertLess(PM.AUDIT_MAX_TOKENS, PM.CASCADE_MAX_TOKENS)
 
 class TestParentContextAudit(unittest.TestCase):
