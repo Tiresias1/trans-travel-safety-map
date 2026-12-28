@@ -5,7 +5,7 @@ shaped fixtures are TEST/CONTROL only (no production special-casing).
 Run: OPENROUTER_KEY=dummy python3 -m pytest test_cascade9_audit_sweep.py -q
 """
 from __future__ import annotations
-import json, sys, unittest
+import json, os, sys, unittest
 from decimal import Decimal
 from pathlib import Path
 sys.dont_write_bytecode = True
@@ -379,8 +379,16 @@ class TestSweepModes(unittest.TestCase):
 class TestCascade9LaneConstants(unittest.TestCase):
     def test_s_cascade9_lane_constants(self):
         self.assertEqual(C.CASCADE9_FORCED.name, "cascade9-forced-inclusion.json")
-        self.assertEqual(C._RUN_DATES["cascade9"], "20261229")
-        self.assertIn("cascade9-20261229", C._run_id("cascade9"))
+        self.assertNotIn("cascade9", C._RUN_DATES)
+        old = os.environ.get("CASCADE9_RUN_DATE")
+        os.environ["CASCADE9_RUN_DATE"] = "20270115"
+        try:
+            self.assertIn("cascade9-20270115", C._run_id("cascade9"))
+        finally:
+            if old is None:
+                os.environ.pop("CASCADE9_RUN_DATE", None)
+            else:
+                os.environ["CASCADE9_RUN_DATE"] = old
         self.assertEqual(C._manifest_name("cascade9"), "dossier-quality-manifest-cascade9.json")
         if C.CASCADE9_FORCED.exists():
             doc = json.loads(C.CASCADE9_FORCED.read_text(encoding="utf-8"))

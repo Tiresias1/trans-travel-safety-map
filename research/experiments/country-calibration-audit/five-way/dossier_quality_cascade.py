@@ -88,6 +88,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]  # /home/meme/kóði/kort
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "tools"))
+from cascade9_run_date import require_run_date  # noqa: E402
 import harness as H  # noqa: E402
 import provider_models as PM  # noqa: E402
 import consolidate_record as CR  # noqa: E402  (prompt + validators only)
@@ -233,9 +234,9 @@ _CASCADE5_PROBLEM_CLASSES = (
 _CASCADE5_BLIND_STAGES = ("blind_gate", "blind_gate_repair_failed",
                           "blind_gate_post_repair")
 _RUN_DATES = {"cascade6": "20261225", "cascade7": "20261226",
-              "cascade8": "20261228", "cascade9": "20261229"}
+              "cascade8": "20261228"}
 def _run_id(suffix):
-    _date = _RUN_DATES.get(suffix, "20261130")
+    _date = require_run_date() if suffix == "cascade9" else _RUN_DATES.get(suffix, "20261130")
     return (f"dossier-quality-cascade-adm1-{suffix}-{_date}" if _ADM1
             else f"dossier-quality-cascade-{suffix}-{_date}")
 RUN_ID = (_run_id("cascade9") if CASCADE9 else

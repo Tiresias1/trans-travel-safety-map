@@ -20,6 +20,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(HERE))
+from cascade9_run_date import require_run_date, iso_run_date  # noqa: E402
+import cascade9_focal as C9F  # noqa: E402
+import cascade9_freeze as C9Z  # noqa: E402
 import harness as H  # noqa: E402
 from build_data import band_label  # noqa: E402
 
@@ -34,6 +37,8 @@ RERATE6 = os.environ.get("RERATE6") == "1"
 RERATE7 = os.environ.get("RERATE7") == "1"
 RERATE8 = os.environ.get("RERATE8") == "1"
 RERATE9 = os.environ.get("RERATE9") == "1"
+CASCADE9_RUN_DATE = require_run_date() if RERATE9 else None
+CASCADE9_RATED_AT = iso_run_date(CASCADE9_RUN_DATE) if RERATE9 else None
 AGG = HERE / "analysis" / (
     "dossier_quality_rerate_adm1_cascade9.json" if RERATE9
     else "dossier_quality_rerate_adm1_cascade8.json" if RERATE8
@@ -97,17 +102,39 @@ def verify_recordwise(before, after, focal_ids):
                          f"{unexpected[:20]}")
     return {"unexpected": 0}
 AGG_APPEND = HERE / "analysis" / "dossier_quality_rerate_adm1_append.json"
+RERATE9_ID = (f"dossier-quality-rerate-adm1-cascade9-{CASCADE9_RUN_DATE}"
+              if RERATE9 else None)
+FROZEN9 = (HERE / "runs" / RERATE9_ID / "frozen-presync.json"
+           if RERATE9 else None)
 
 
 def main() -> int:
-    per_unit = {}
-    if AGG.exists():
-        per_unit.update(json.loads(AGG.read_text(encoding="utf-8")).get("per_unit", {}))
-    if AGG_APPEND.exists():
-        doc = json.loads(AGG_APPEND.read_text(encoding="utf-8"))
-        per_unit.update(doc.get("per_unit", {}))
-    focal_ids = load_focal_ids(_focal_path(), "admin1") if (RERATE9 or RERATE8 or RERATE7) else None
+    if RERATE9 and not AGG.is_file():
+        raise SystemExit(f"missing required rerate aggregate: {AGG}")
+    if RERATE9:
+        # Never read or overlay the generic append aggregate in CASCADE-9.
+        C9Z.validate_frozen_marker(FROZEN9, FOCAL9, CASCADE9_RUN_DATE)
+        focal_doc = json.loads(FOCAL9.read_text(encoding="utf-8"))
+        agg = json.loads(AGG.read_text(encoding="utf-8"))
+        validated = C9F.validate_aggregate(agg, focal_doc, "admin1", RERATE9_ID,
+                                           CASCADE9_RUN_DATE)
+        per_unit = {f"region-{rid}": pu for rid, pu in validated.items()}
+        focal_ids = {rid for rid in validated}
+    else:
+        per_unit = {}
+        # Historical lanes retain append-only recovery when the primary is absent.
+        if AGG.exists():
+            per_unit.update(json.loads(AGG.read_text(encoding="utf-8")).get("per_unit", {}))
+        if AGG_APPEND.exists():
+            doc = json.loads(AGG_APPEND.read_text(encoding="utf-8"))
+            per_unit.update(doc.get("per_unit", {}))
+        focal_ids = load_focal_ids(_focal_path(), "admin1") if (RERATE8 or RERATE7) else None
     admin1 = H.load_admin1()
+    if RERATE9:
+        focal_doc = json.loads(FOCAL9.read_text(encoding="utf-8"))
+        for (kind, rid), name in C9F.focal_typed_ids(focal_doc, "admin1").items():
+            C9F.require(rid in admin1 and admin1[rid].get("name") == name,
+                        f"ADM1 focal/working name mismatch: {kind}:{rid}")
     before = copy.deepcopy(admin1)
     synced, uncovered, missing = [], [], []
     for focal, pu in sorted(per_unit.items()):
@@ -125,8 +152,10 @@ def main() -> int:
         rec["score"] = final
         rec["iterativeScore"] = final
         rec["band"] = band_label(final)
+        if RERATE9:
+            rec["ratedAt"] = CASCADE9_RATED_AT
         rec["scoreProvenance"] = {
-            "source": ("dossier-quality-rerate-adm1-cascade9-20261229"
+            "source": (f"dossier-quality-rerate-adm1-cascade9-{CASCADE9_RUN_DATE}"
                        if RERATE9 else "dossier-quality-rerate-adm1-cascade8-20261228"
                        if RERATE8 else "dossier-quality-rerate-adm1-cascade7-20261226"
                        if RERATE7 else "dossier-quality-rerate-adm1-cascade6-20261226"
@@ -143,9 +172,8 @@ def main() -> int:
         synced.append(sid)
     if RERATE9 or RERATE8 or RERATE7:
         verify_recordwise(before, admin1, focal_ids or set())
-    tmp = Path(H.ADMIN1_PATH).with_suffix(".tmp")
-    tmp.write_text(json.dumps(admin1, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(Path(H.ADMIN1_PATH))
+    C9F.atomic_replace(Path(H.ADMIN1_PATH),
+                       json.dumps(admin1, ensure_ascii=False, indent=1).encode("utf-8"))
     print(f"synced={len(synced)} uncovered_partial={len(uncovered)} "
           f"missing={len(missing)} of per_unit={len(per_unit)}", flush=True)
     if uncovered:

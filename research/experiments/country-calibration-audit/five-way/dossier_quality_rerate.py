@@ -38,7 +38,11 @@ from decimal import Decimal
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
 sys.path.insert(0, str(HERE))
+from cascade9_run_date import require_run_date  # noqa: E402
+import cascade9_focal as C9F  # noqa: E402
+import cascade9_freeze as C9Z  # noqa: E402
 import global_adm1_iterative as GA  # noqa: E402
 import harness as H  # noqa: E402
 import provider_models as PM  # noqa: E402  ( noqa: F401 - adapter-only credential path)
@@ -109,13 +113,14 @@ def _rerate7_focals():
         out.append({"kind": f["kind"], "rec_id": f["rec_id"], "name": f.get("name"),
                     "status": "written", "sweep_confidence": "", "focal7_category": f.get("category")})
     return out
-# RERATE9 (CASCADE-9, 2026-12-29): same pattern for the CASCADE-9 focal
+# RERATE9 (CASCADE-9, explicit CASCADE9_RUN_DATE): same pattern for the focal
 # set from research/focal-cascade9.json (rendered blind payload changed
 # vs the c7b7c06f pre-regen baseline), fresh cascade9 run dirs /
 # aggregates, frozen-presync seeds/partners/priority from the
 # pre-rerate snapshot, zero-transport-failure discipline.
 # RERATE9 takes precedence over RERATE8..2 when set.
 RERATE9 = os.environ.get("RERATE9") == "1"
+CASCADE9_RUN_DATE = require_run_date() if RERATE9 else None
 _FOCAL9 = Path(os.environ.get("FOCAL9_PATH", HERE / "research" / "focal-cascade9.json"))
 def _rerate9_focals():
     doc = json.loads(_FOCAL9.read_text(encoding="utf-8"))
@@ -162,8 +167,8 @@ def _rerate8_id():
     return ("dossier-quality-rerate-adm1-cascade8-20261228" if _ADM1
             else "dossier-quality-rerate-cascade8-20261228")
 def _rerate9_id():
-    return ("dossier-quality-rerate-adm1-cascade9-20261229" if _ADM1
-            else "dossier-quality-rerate-cascade9-20261229")
+    return ("dossier-quality-rerate-adm1-cascade9-" + CASCADE9_RUN_DATE if _ADM1
+            else "dossier-quality-rerate-cascade9-" + CASCADE9_RUN_DATE)
 RUN_ID = (_rerate9_id() if RERATE9 else
           _rerate8_id() if RERATE8 else
           _rerate7_id() if RERATE7 else
@@ -257,9 +262,82 @@ def admin1_dossier(sid, rec, admin1, countries):
                                               iso, parent_name, score_vals, sibs), False)
 
 
-def main():
+def _preflight_cascade9():
+    """Complete every CASCADE-9 input/stale assertion before launch writes."""
+    if len(sys.argv) > 1 and sys.argv[1] != "adm1":
+        raise SystemExit("RERATE9 does not permit append/only-rec_id mode")
+    kind = "admin1" if ADM1 else "country"
+    ids = C9F.rerate_run_ids(CASCADE9_RUN_DATE)
+    C9F.require(RUN_ID == ids[kind], "RERATE9 run ID/date mismatch")
+    C9F.require(RUN_DIR.is_dir(), f"missing freeze run directory: {RUN_DIR}")
+    entries = list(RUN_DIR.iterdir())
+    C9F.require(len(entries) == 1 and entries[0].name == "frozen-presync.json"
+                and entries[0].is_file(),
+                f"fresh RERATE9 run dir may contain only frozen-presync.json: {entries}")
+    C9F.require(not AGGREGATE.exists(), f"stale RERATE9 aggregate: {AGGREGATE}")
+    frozen_path = RUN_DIR / "frozen-presync.json"
+    other_kind = "country" if kind == "admin1" else "admin1"
+    other_frozen = HERE / "runs" / ids[other_kind] / "frozen-presync.json"
+    C9F.require(other_frozen.is_file()
+                and other_frozen.read_bytes() == frozen_path.read_bytes(),
+                "country/ADM1 frozen snapshots are missing or not byte-identical")
+    frozen, focal, data = C9Z.validate_frozen_for_rerate(
+        root=ROOT, fw=HERE, frozen_path=frozen_path,
+        focal_path=_FOCAL9, run_date=CASCADE9_RUN_DATE)
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    expected_manifest_id = C9F.regen_run_ids(CASCADE9_RUN_DATE)[kind]
+    C9F.require(manifest.get("run_id") == expected_manifest_id,
+                "RERATE9 manifest run ID/date mismatch")
+    C9F.require("rerate_run_id" not in manifest and "rerate_uncovered" not in manifest,
+                "RERATE9 manifest was already touched")
+    records = manifest.get("records")
+    C9F.require(isinstance(records, list), "RERATE9 manifest records must be a list")
+    working = data["cur_a"] if ADM1 else data["cur_c"]
+    written = set()
+    seen = set()
+    for rec in records:
+        C9F.require(isinstance(rec, dict) and rec.get("kind") == kind,
+                    "wrong-kind RERATE9 manifest entry")
+        rid = rec.get("rec_id")
+        C9F.require(isinstance(rid, str) and rid and rid not in seen,
+                    "missing/duplicate RERATE9 manifest rec_id")
+        seen.add(rid)
+        C9F.require(rid in working and working[rid].get("name") == rec.get("name"),
+                    f"manifest/working identity mismatch: {kind}:{rid}")
+        C9F.require("rerate" not in rec and "rerate_tier" not in rec
+                    and "focal9_category" not in rec,
+                    f"rerate-contaminated manifest entry: {kind}:{rid}")
+        if rec.get("status") == "written":
+            written.add((kind, rid))
+    forced = {key for key in C9F.parse_typed_labels(frozen.get("forced_ids")) if key[0] == kind}
+    regenerated = {key for key in C9F.parse_typed_labels(focal.get("regen_set")) if key[0] == kind}
+    C9F.require(written == forced == regenerated,
+                f"RERATE9 typed written/forced/regenerated mismatch: {written}, {forced}, {regenerated}")
+    expected_focals = C9F.focal_typed_ids(focal, kind)
+    active = _active_focals()
+    active_keys = {(entry["kind"], entry["rec_id"]) for entry in active}
+    C9F.require(len(active) == len(active_keys) and active_keys == set(expected_focals),
+                "active RERATE9 focal scope mismatch")
+    for entry in active:
+        C9F.require(expected_focals[(entry["kind"], entry["rec_id"])] == entry.get("name"),
+                    "active focal/name mismatch")
+    return frozen, focal, data
+
+
+def _launch_cascade9():
+    # Revalidate immediately before the first mkdir/lock/write/provider call.
+    _preflight_cascade9()
     RUN_DIR.mkdir(parents=True, exist_ok=True)
-    (RUN_DIR / "writer.lock").write_text(str(__import__("os").getpid()))
+    with (RUN_DIR / "writer.lock").open("x", encoding="utf-8") as handle:
+        handle.write(str(os.getpid()))
+
+
+def main():
+    if RERATE9:
+        _preflight_cascade9()
+    else:
+        RUN_DIR.mkdir(parents=True, exist_ok=True)
+        (RUN_DIR / "writer.lock").write_text(str(__import__("os").getpid()))
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     # Frozen pre-sync snapshot (a5c1a7a6^ scores): seeds, priority order
     # and partner selection MUST come from here, never from live data.
@@ -297,7 +375,14 @@ def main():
         if not _frozen: return None
         ent = (_frozen.get("countries") or {}).get(iso)
         return ent.get("prev_final") if isinstance(ent, dict) else ent
-    if RERATE9 or RERATE8 or RERATE7 or RERATE6:
+    if RERATE9:
+        _focal_keys = {(f["kind"], f["rec_id"]) for f in _active_focals()}
+        changed = [m for m in manifest.get("records", [])
+                   if (m.get("kind"), m.get("rec_id")) in _focal_keys]
+        _changed_keys = {(m.get("kind"), m.get("rec_id")) for m in changed}
+        C9F.require(len(changed) == len(_changed_keys) and _changed_keys == _focal_keys,
+                    "RERATE9 changed scope is not exactly the typed focal scope")
+    elif RERATE8 or RERATE7 or RERATE6:
         # Focal lanes: scope is the focal file, not manifest status.
         # A repaired record can still carry a stale cascade-manifest
         # status ("rejected") while its data payload was gated-clean
@@ -487,6 +572,8 @@ def main():
     print(f"changed_units={len(units)} schedule_calls={len(schedule)} "
           f"system_sha={V4.sha(system)} seed={SEED}", flush=True)
 
+    if RERATE9:
+        _launch_cascade9()
     pair_history = RUN_DIR / "pair-history.json"
     scores = {f: u["seed"] for f, u in units.items()}
     update_counts = {f: 0 for f in units}
@@ -646,12 +733,15 @@ def main():
         append_doc["updated"] = datetime.now(timezone.utc).isoformat()
         AGGREGATE_APPEND.write_text(json.dumps(append_doc, indent=1, ensure_ascii=False), encoding="utf-8")
     else:
-        AGGREGATE.write_text(json.dumps({"run_id": RUN_ID, "created": datetime.now(timezone.utc).isoformat(),
-                                         "seed": SEED, "repeats": REPEATS, "stopped": stopped,
-                                         "total_usd": str(total), "per_unit": per_unit,
-                                         "rerate_uncovered": uncovered,
-                                         "transport_failure": sum(1 for e in iterations if e.get("status") == "transport_failure"),
-                                         "iterations": iterations}, indent=1, ensure_ascii=False), encoding="utf-8")
+        aggregate_doc = {"run_id": RUN_ID, "created": datetime.now(timezone.utc).isoformat(),
+                         "seed": SEED, "repeats": REPEATS, "stopped": stopped,
+                         "total_usd": str(total), "per_unit": per_unit,
+                         "rerate_uncovered": uncovered,
+                         "transport_failure": sum(1 for e in iterations if e.get("status") == "transport_failure"),
+                         "iterations": iterations}
+        if RERATE9:
+            aggregate_doc["run_date"] = CASCADE9_RUN_DATE
+        AGGREGATE.write_text(json.dumps(aggregate_doc, indent=1, ensure_ascii=False), encoding="utf-8")
     # merge into manifest
     by_rec = {m["rec_id"]: m for m in manifest.get("records", [])}
     for focal, pu in per_unit.items():

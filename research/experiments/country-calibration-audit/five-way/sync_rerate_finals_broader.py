@@ -14,7 +14,11 @@ from datetime import date
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
+sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "tools"))
+from cascade9_run_date import require_run_date, iso_run_date  # noqa: E402
+import cascade9_focal as C9F  # noqa: E402
+import cascade9_freeze as C9Z  # noqa: E402
 from build_data import band_label  # noqa: E402
 # RERATE3=1 selects the CASCADE-3 country aggregate/provenance; RERATE4=1,
 # RERATE5=1, RERATE6=1, RERATE7=1, RERATE8=1 and RERATE9=1 (takes
@@ -27,6 +31,7 @@ RERATE6 = os.environ.get("RERATE6") == "1"
 RERATE7 = os.environ.get("RERATE7") == "1"
 RERATE8 = os.environ.get("RERATE8") == "1"
 RERATE9 = os.environ.get("RERATE9") == "1"
+CASCADE9_RUN_DATE = require_run_date() if RERATE9 else None
 AGG = HERE / "analysis" / (
     "dossier_quality_rerate_cascade9.json" if RERATE9
     else "dossier_quality_rerate_cascade8.json" if RERATE8
@@ -46,7 +51,11 @@ def _focal_path():
     return FOCAL9 if RERATE9 else FOCAL8 if RERATE8 else FOCAL7
 def _rerate_tag():
     return "RERATE9" if RERATE9 else "RERATE8" if RERATE8 else "RERATE7"
-TODAY = date.today().isoformat()
+TODAY = iso_run_date(CASCADE9_RUN_DATE) if RERATE9 else date.today().isoformat()
+RERATE9_ID = (f"dossier-quality-rerate-cascade9-{CASCADE9_RUN_DATE}"
+              if RERATE9 else None)
+FROZEN9 = (HERE / "runs" / RERATE9_ID / "frozen-presync.json"
+           if RERATE9 else None)
 # Record-wise verification (RERATE7/8): focals may change only their score,
 # iterativeScore, provenance/ratedAt and derived band; every other record
 # may change only derived fields (recomputed by tools/build_data.py).
@@ -89,6 +98,12 @@ def verify_recordwise(before, after, focal_ids):
     return {"unexpected": 0}
 
 def sync(kind, path, finals, focal_ids=None):
+    if RERATE9:
+        C9F.require(focal_ids is not None and set(finals) == set(focal_ids),
+                    "CASCADE-9 sync finals must exactly cover the focal lane")
+        for rec_id, pu in finals.items():
+            C9F.require(pu.get("kind") == kind and pu.get("fully_rerated") is True,
+                        f"invalid/incomplete CASCADE-9 final: {kind}:{rec_id}")
     doc = json.loads(path.read_text(encoding="utf-8"))
     before = copy.deepcopy(doc)
     n = 0
@@ -110,7 +125,7 @@ def sync(kind, path, finals, focal_ids=None):
         rec["ratedAt"] = TODAY
         if RERATE9:
             rec["scoreProvenance"] = (
-                f"Cascade-9 rerate (dossier-quality-rerate-cascade9-20261229): "
+                f"Cascade-9 rerate (dossier-quality-rerate-cascade9-{CASCADE9_RUN_DATE}): "
                 f"seed {pu.get('seed_previous_final'):.6f} -> "
                 f"final {pu['rerate_final']:.6f}, "
                 f"n_pairs_ok {pu.get('n_pairs_ok')}/{pu.get('n_pairs_completed')}; "
@@ -166,28 +181,43 @@ def sync(kind, path, finals, focal_ids=None):
         n += 1
     if RERATE9 or RERATE8 or RERATE7:
         verify_recordwise(before, doc, focal_ids or set())
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    C9F.atomic_replace(path, json.dumps(doc, ensure_ascii=False, indent=1).encode("utf-8"))
     return n
 
 def main():
+    if RERATE9 and not AGG.is_file():
+        raise SystemExit(f"missing required rerate aggregate: {AGG}")
     agg = json.loads(AGG.read_text(encoding="utf-8"))
-    finals = {}
-    for region, pu in agg.get("per_unit", {}).items():
-        finals[pu["rec_id"]] = pu
-    # append-mode per-unit records (only-rec_id calls) also count
-    for call in agg.get("calls", []) if isinstance(agg.get("calls"), list) else []:
-        for region, pu in (call.get("per_unit") or {}).items():
+    focal_doc = None
+    if RERATE9:
+        C9Z.validate_frozen_marker(FROZEN9, FOCAL9, CASCADE9_RUN_DATE)
+        focal_doc = json.loads(FOCAL9.read_text(encoding="utf-8"))
+        finals = C9F.validate_aggregate(agg, focal_doc, "country", RERATE9_ID,
+                                        CASCADE9_RUN_DATE)
+        countries = json.loads((ROOT / "data" / "countries.json").read_text(encoding="utf-8"))
+        for (kind, rec_id), name in C9F.focal_typed_ids(focal_doc, "country").items():
+            C9F.require(rec_id in countries and countries[rec_id].get("name") == name,
+                        f"country focal/working name mismatch: {kind}:{rec_id}")
+        focal_country = {rec_id for _, rec_id in C9F.focal_typed_ids(focal_doc, "country")}
+        focal_admin1 = None
+    else:
+        finals = {}
+        for region, pu in agg.get("per_unit", {}).items():
             finals[pu["rec_id"]] = pu
-    _fp = _focal_path()
-    focal_country = load_focal_ids(_fp, "country") if (RERATE9 or RERATE8 or RERATE7) else None
-    focal_admin1 = load_focal_ids(_fp, "admin1") if (RERATE9 or RERATE8 or RERATE7) else None
+        # Historical append-mode calls remain historical-lane-only behavior.
+        for call in agg.get("calls", []) if isinstance(agg.get("calls"), list) else []:
+            for region, pu in (call.get("per_unit") or {}).items():
+                finals[pu["rec_id"]] = pu
+        _fp = _focal_path()
+        focal_country = load_focal_ids(_fp, "country") if (RERATE8 or RERATE7) else None
+        focal_admin1 = load_focal_ids(_fp, "admin1") if (RERATE8 or RERATE7) else None
+    # Every aggregate/focal/input assertion above precedes lock/data writes.
     with open(ROOT / "data" / ".apply.lock", "w") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
         try:
             nc = sync("country", ROOT / "data" / "countries.json", finals, focal_country)
-            na = sync("admin1", ROOT / "data" / "admin1.json", finals, focal_admin1)
+            na = (0 if RERATE9 else
+                  sync("admin1", ROOT / "data" / "admin1.json", finals, focal_admin1))
         finally:
             fcntl.flock(lf, fcntl.LOCK_UN)
     print(f"synced countries={nc} admin1={na}")
