@@ -9,9 +9,9 @@ environment; no network, no credentials, no data writes):
      entries for later evidence adjudication (never dropped).
   2. Structured-published and month-precision (date-only) edge cases are
      annotated, advisory, non-blocking.
-  3. Deterministic duplicate/restatement control (same kind + same
-     normalized date keys + same source_index); no fuzzy dedup; date-less
-     entries are never deduplicated; distinct defects stay distinct.
+  3. Conservative exact-normalized-quote restatement dedup with
+     order-independent group blocking recall/counts; distinct same-date,
+     same-kind, same-source claims stay independent and visible.
   4. Missouri-shaped blocking recall: factual-error kinds still block with
      verified quotes; quote verification is NOT weakened for them.
   5. Provider-truncated replies (raw finish_reason "length", or usage
@@ -22,10 +22,13 @@ environment; no network, no credentials, no data writes):
      truncation, well below the 24,000 generation lane) and concise bounded
      prompt instructions (most-material-first cap, attribution exceptions),
      with no real-unit names in the production prompt.
+  7. unsupported_date without a source_quote stays visible, unverified and
+     non-blocking (a documented residual recall limitation), never clean.
 Run: OPENROUTER_KEY=dummy python3 -m pytest test_cascade9_audit_refinement.py -q
 """
 from __future__ import annotations
 import json, sys, unittest
+from unittest import mock
 from decimal import Decimal
 from pathlib import Path
 sys.dont_write_bytecode = True
@@ -118,6 +121,30 @@ _MO_REC = _rec(
 _MO_OUT = _out("<p>Transgender care policy: the Act took effect on 28 August 2023. "
                + _QUOTE_MO +
                " After the 13 January 2026 affirmance, counsel said they would appeal.</p>")
+_QUOTE_MO_LATER = ("The injunction was denied immediately before the statute "
+                   "took effect on 29 August 2023.")
+_PROBE1_UNVERIFIED_QUOTE = _QUOTE_MO.replace("schedule.", "schedule XYSPOISON")
+
+
+def _probe1_out():
+    return _out("<p>Transgender care policy: the Act took effect on 28 August 2023. "
+                + _QUOTE_MO + "</p>",
+                outOfScopeNotes="<p>" + _QUOTE_MO_LATER + "</p>")
+
+
+def _probe1_reply():
+    # Review Probe 1: these different quotes share the legacy dedup key
+    # (kind + date keys + source_index), but only the later quote verifies.
+    return json.dumps({"violations": [
+        {"field": "summary", "quote": _PROBE1_UNVERIFIED_QUOTE,
+         "source_index": 0,
+         "source_quote": "the Act took effect 28 August 2023",
+         "kind": "ordering_inverted"},
+        {"field": "outOfScopeNotes", "quote": _QUOTE_MO_LATER,
+         "source_index": 0,
+         "source_quote": "the Act took effect 28 August 2023",
+         "kind": "ordering_inverted"},
+    ]})
 
 
 class TestReportAttributionAdvisory(unittest.TestCase):
@@ -222,6 +249,36 @@ class TestDuplicateRestatementControl(unittest.TestCase):
     def test_cross_field_restatement_deduped_distinct_kind_kept(self):
         q1 = ("In July 2026 the tribunal applied the discrimination "
               "aggravating circumstance for the first time.")
+        rec = _rec(_src("Transgender rights: Example Daily (July 2026): the tribunal "
+                        "applied the discrimination aggravating circumstance for "
+                        "the first time; the defendant was fined EUR 300."))
+        # Exact normalized quote text repeated in another field is a true
+        # restatement even though the legacy key also included only dates.
+        out = _out("<p>" + q1 + "</p>", outOfScopeNotes="<p>" + q1 + "</p>")
+        reply = json.dumps({"violations": [
+            {"field": "summary", "quote": q1, "source_index": 0,
+             "source_quote": "the tribunal applied the discrimination aggravating circumstance",
+             "kind": "dateline_as_event_date"},
+            {"field": "outOfScopeNotes", "quote": q1, "source_index": 0,
+             "source_quote": "the tribunal applied the discrimination aggravating circumstance",
+             "kind": "dateline_as_event_date"},
+            {"field": "summary", "quote": q1, "source_index": 0,
+             "source_quote": "the tribunal applied the discrimination aggravating circumstance",
+             "kind": "unsupported_date"},
+        ]})
+        vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
+        self.assertEqual(len(vs), 3)  # nothing dropped
+        primary, dup, distinct = vs
+        self.assertNotIn("duplicate_of", primary)
+        self.assertEqual(dup.get("duplicate_of"), 0)
+        self.assertFalse(dup["blocking"])
+        # a different kind on the same quote is a DISTINCT defect
+        self.assertNotIn("duplicate_of", distinct)
+        self.assertEqual(distinct["kind"], "unsupported_date")
+
+    def test_distinct_same_date_same_kind_claims_not_deduped(self):
+        q1 = ("In July 2026 the tribunal applied the discrimination "
+              "aggravating circumstance for the first time.")
         q2 = ("The documented outcomes include the tribunal fine of "
               "EUR 300 (July 2026) and the earlier ruling.")
         rec = _rec(_src("Transgender rights: Example Daily (July 2026): the tribunal "
@@ -235,21 +292,16 @@ class TestDuplicateRestatementControl(unittest.TestCase):
             {"field": "outOfScopeNotes", "quote": q2, "source_index": 0,
              "source_quote": "the defendant was fined EUR 300",
              "kind": "dateline_as_event_date"},
-            {"field": "summary", "quote": q1, "source_index": 0,
-             "source_quote": "the tribunal applied the discrimination aggravating circumstance",
-             "kind": "unsupported_date"},
         ]})
         vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
-        self.assertEqual(len(vs), 3)  # nothing dropped
-        primary = vs[0]
-        dup = vs[1]
-        distinct = vs[2]
-        self.assertNotIn("duplicate_of", primary)
-        self.assertEqual(dup.get("duplicate_of"), 0)
-        self.assertFalse(dup["blocking"])
-        # a different kind on the same date is a DISTINCT defect: not deduped
-        self.assertNotIn("duplicate_of", distinct)
-        self.assertEqual(distinct["kind"], "unsupported_date")
+        self.assertEqual(len(vs), 2)
+        self.assertEqual(C._audit_date_keys(q1), C._audit_date_keys(q2))
+        for v in vs:
+            self.assertNotIn("duplicate_of", v)
+            self.assertTrue(v["quote_verified"])
+            self.assertTrue(v["source_quote_verified"])
+            self.assertTrue(v["advisory"])
+        self.assertEqual(info["n_advisory"], 2)
 
     def test_date_less_entries_never_deduplicated(self):
         rec = _rec(_src("Transgender rights: a dissertation cites a newspaper "
@@ -321,27 +373,202 @@ class TestMissouriShapedBlockingRecall(unittest.TestCase):
         self.assertFalse(vs[0]["blocking"])
         self.assertEqual(info["n_blocking"], 0)
 
-    def test_blocking_restatement_deduped_primary_still_blocks(self):
-        q2 = ("The injunction was denied immediately before the statute took "
-              "effect on 29 August 2023.")
-        out = _out("<p>" + _QUOTE_MO + "</p>",
-                   outOfScopeNotes="<p>" + q2 + "</p>")
-        reply = json.dumps({"violations": [
+    def _exact_restatement_reply(self, source_quotes):
+        return json.dumps({"violations": [
             {"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
-             "source_quote": "the Act took effect 28 August 2023",
-             "kind": "ordering_inverted"},
-            {"field": "outOfScopeNotes", "quote": q2, "source_index": 0,
-             "source_quote": "the Act took effect 28 August 2023",
-             "kind": "ordering_inverted"},
+             "source_quote": source_quote, "kind": "ordering_inverted"}
+            for source_quote in source_quotes
         ]})
-        vs, info, costs, pv = _run_audit(out, _MO_REC, [_stub(reply)])
+
+    def test_exact_blocking_restatement_deduped_counted_once(self):
+        good = "the Act took effect 28 August 2023"
+        reply = self._exact_restatement_reply([good, good])
+        vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, [_stub(reply)])
         self.assertEqual(len(vs), 2)
         self.assertTrue(vs[0]["blocking"])
         self.assertNotIn("duplicate_of", vs[0])
         self.assertEqual(vs[1].get("duplicate_of"), 0)
+        self.assertTrue(vs[1]["quote_verified"])
+        self.assertTrue(vs[1]["source_quote_verified"])
         self.assertFalse(vs[1]["blocking"])  # no blocking-count inflation
         self.assertEqual(info["n_blocking"], 1)
+        self.assertEqual(sum(v["blocking"] for v in vs), 1)
 
+    def test_unverified_then_verified_exact_restatement_recalls_group(self):
+        bad = "the Act took effect 27 August 2023"
+        good = "the Act took effect 28 August 2023"
+        reply = self._exact_restatement_reply([bad, good])
+        vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, [_stub(reply)])
+        self.assertEqual(len(vs), 2)
+        self.assertFalse(vs[0]["source_quote_verified"])
+        self.assertFalse(vs[0]["blocking"])
+        self.assertNotIn("duplicate_of", vs[0])
+        self.assertTrue(vs[1]["quote_verified"])
+        self.assertTrue(vs[1]["source_quote_verified"])
+        self.assertTrue(vs[1]["blocking"])  # the only verified member survives
+        self.assertEqual(vs[1].get("duplicate_of"), 0)
+        self.assertEqual(info["n_blocking"], 1)
+        self.assertEqual(sum(v["blocking"] for v in vs), 1)
+
+    def test_verified_then_unverified_exact_restatement_counted_once(self):
+        bad = "the Act took effect 27 August 2023"
+        good = "the Act took effect 28 August 2023"
+        reply = self._exact_restatement_reply([good, bad])
+        vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, [_stub(reply)])
+        self.assertEqual(len(vs), 2)
+        self.assertTrue(vs[0]["blocking"])
+        self.assertNotIn("duplicate_of", vs[0])
+        self.assertFalse(vs[1]["source_quote_verified"])
+        self.assertFalse(vs[1]["blocking"])
+        self.assertEqual(vs[1].get("duplicate_of"), 0)
+        self.assertEqual(info["n_blocking"], 1)
+        self.assertEqual(sum(v["blocking"] for v in vs), 1)
+
+    def test_three_entry_restatement_group_counts_one_in_any_order(self):
+        bad = "the Act took effect 27 August 2023"
+        good = "the Act took effect 28 August 2023"
+        cases = [
+            ("verified_first", [good, bad, good], 0),
+            ("verified_middle", [bad, good, good], 1),
+            ("verified_last", [bad, bad, good], 2),
+        ]
+        for label, source_quotes, expected_blocking_index in cases:
+            with self.subTest(label=label):
+                reply = self._exact_restatement_reply(source_quotes)
+                vs, info, costs, pv = _run_audit(
+                    _MO_OUT, _MO_REC, [_stub(reply)])
+                self.assertEqual(len(vs), 3)
+                self.assertEqual(
+                    [v.get("duplicate_of") for v in vs], [None, 0, 0])
+                self.assertEqual(
+                    [i for i, v in enumerate(vs) if v["blocking"]],
+                    [expected_blocking_index])
+                self.assertEqual(info["n_blocking"], 1)
+                self.assertEqual(sum(v["blocking"] for v in vs), 1)
+                self.assertEqual(
+                    [v["source_quote_verified"] for v in vs],
+                    [q == good for q in source_quotes])
+                for v in vs:
+                    self.assertTrue(v["quote_verified"])
+
+    def test_distinct_same_date_verified_claims_each_block(self):
+        good = "the Act took effect 28 August 2023"
+        reply = json.dumps({"violations": [
+            {"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
+             "source_quote": good, "kind": "ordering_inverted"},
+            {"field": "outOfScopeNotes", "quote": _QUOTE_MO_LATER,
+             "source_index": 0, "source_quote": good,
+             "kind": "ordering_inverted"},
+        ]})
+        vs, info, costs, pv = _run_audit(
+            _probe1_out(), _MO_REC, [_stub(reply)])
+        self.assertEqual(len(vs), 2)
+        self.assertEqual(C._audit_date_keys(_QUOTE_MO),
+                         C._audit_date_keys(_QUOTE_MO_LATER))
+        for v in vs:
+            self.assertNotIn("duplicate_of", v)
+            self.assertTrue(v["quote_verified"])
+            self.assertTrue(v["source_quote_verified"])
+            self.assertTrue(v["blocking"])
+        self.assertEqual(info["n_blocking"], 2)
+        self.assertEqual(sum(v["blocking"] for v in vs), 2)
+
+    def test_probe1_unverified_first_verified_later_same_legacy_key(self):
+        vs, info, costs, pv = _run_audit(
+            _probe1_out(), _MO_REC, [_stub(_probe1_reply())])
+        self.assertEqual(len(vs), 2)
+        first, second = vs
+        self.assertEqual(first["kind"], second["kind"])
+        self.assertEqual(first["source_index"], second["source_index"])
+        self.assertEqual(C._audit_date_keys(first["quote"]),
+                         C._audit_date_keys(second["quote"]))
+        self.assertFalse(first["quote_verified"])
+        self.assertFalse(first["blocking"])
+        self.assertTrue(second["quote_verified"])
+        self.assertTrue(second["source_quote_verified"])
+        self.assertTrue(second["blocking"])
+        # Conservative exact-text dedup keeps these different claims distinct.
+        self.assertNotIn("duplicate_of", second)
+        self.assertEqual(info["n_blocking"], 1)
+        correction = C.build_grounding_correction(
+            [], [v for v in vs if v["blocking"]])
+        self.assertIn(_QUOTE_MO_LATER, correction)
+        self.assertNotIn(_PROBE1_UNVERIFIED_QUOTE, correction)
+
+    def test_probe1_verified_later_entry_routes_process_record_retry(self):
+        writes, calls = [], []
+        replies = [
+            _stub(json.dumps(_probe1_out())),
+            _stub(_probe1_reply()),
+            RuntimeError("offline retry stop"),
+        ]
+
+        def fake(kind):
+            def call(_m, _s, _user):
+                calls.append(kind)
+                reply = replies[len(calls) - 1]
+                if isinstance(reply, Exception):
+                    raise reply
+                return reply
+            return call
+
+        rec = dict(_MO_REC)
+        parent = {"name": "Control Country", "iso3": "CTL",
+                  "summary": "<p>National framework.</p>",
+                  "sources": [_src("National law took effect 28 August 2023.")]}
+        env = dict(
+            FORCED_SUFFIX="cascade9", AUDIT_REQUIRED=True,
+            FORCED_MAX_USD=Decimal("10"), CASCADE3=False, CASCADE4=False,
+            CASCADE5=False, CASCADE6=False, CASCADE7=False, CASCADE8=False,
+            CASCADE9=True,
+            derive_blind_source_summaries=lambda r, acc: (
+                ["A regional source summary without names."], {"status": "ok"}),
+            check_blind_problems=lambda out, kind, rid: [],
+            apply_write=lambda kind, rid, out: writes.append((kind, rid, out)))
+        with mock.patch.multiple(C, **env), \
+                mock.patch.object(C.PM, "call_v4_cascade", fake("gen")), \
+                mock.patch.object(C.PM, "call_chronology_audit", fake("audit")):
+            e, total = C.process_record(
+                rec, "admin1", "MOCTL9R",
+                {"verdict": "genuine", "parsed": {"confidence": 0.9}},
+                {"CTL": parent}, {"MOCTL9R": dict(rec)}, Decimal("0"))
+        self.assertEqual(calls, ["gen", "audit", "gen"])
+        self.assertEqual(writes, [])
+        self.assertEqual(e["status"], "rejected")
+        self.assertEqual(e["stage"], "chronology_audit")
+        self.assertEqual(e["chronology_audit"]["n_blocking"], 1)
+        self.assertEqual(e["chronology_retry"]["trigger"], "chronology_audit")
+        stored = e["chronology_audit_violations"]
+        self.assertEqual([v["blocking"] for v in stored], [False, True])
+        self.assertTrue(any(_QUOTE_MO_LATER in str(p) for p in e["problems"]))
+
+
+
+class TestUnsupportedDateWithoutSourceQuote(unittest.TestCase):
+    def test_visible_unverified_nonblocking_and_not_clean(self):
+        quote = "On 29 August 2023 the tribunal denied access to the service."
+        rec = _rec(_src("Transgender care: a rule applies without a date."))
+        out = _out("<p>" + quote + "</p>")
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": quote, "source_index": None,
+            "source_quote": "", "kind": "unsupported_date"}]})
+        vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(len(vs), 1)  # visible, not dropped
+        self.assertTrue(vs[0]["quote_verified"])
+        self.assertFalse(vs[0]["source_quote_verified"])
+        self.assertFalse(vs[0]["blocking"])
+        self.assertEqual(info["n_blocking"], 0)
+        # Residual risk pinned by review Finding 2: this semantic lane cannot
+        # block an unsupported date without a verbatim source excerpt. The
+        # deterministic gate is the separate backstop. The finding remains in
+        # the sweep's nonblocking-findings bucket, NOT in the clean bucket.
+        summary = S._audit_summary(
+            [{"info": info, "violations": vs}], Decimal("0.001"))
+        self.assertEqual(summary["counts"]["clean"], 0)
+        self.assertEqual(summary["counts"]["advisory_only"], 1)
+        self.assertEqual(summary["counts"]["violations"], 0)
+        self.assertEqual(summary["n_blocking_records"], 0)
 
 
 class TestTruncatedReplyRejected(unittest.TestCase):
@@ -384,8 +611,12 @@ class TestTruncatedReplyRejected(unittest.TestCase):
         vs, info, costs, pv = _run_audit(_out(), self._clean_rec(), replies)
         self.assertEqual(vs, [])
         self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(info["status"], "ok")
         self.assertEqual(info["attempts"], 2)
         self.assertTrue(info.get("retried"))
+        self.assertNotIn("truncated", info)
+        self.assertNotIn("finish_reason", info)
+        self.assertEqual(costs, [Decimal("0.001"), Decimal("0.001")])
 
     def test_usage_ceiling_heuristic_when_no_finish_reason(self):
         clean = json.dumps({"violations": []})
@@ -524,6 +755,23 @@ class TestSweepAdvisoryVisibility(unittest.TestCase):
         self.assertEqual(summary["counts"]["violations"], 1)
         self.assertEqual(summary["n_blocking_records"], 1)
         self.assertEqual(summary["n_blocking_findings"], 1)
+
+    def test_probe1_unverified_first_verified_later_sweep_nonzero(self):
+        rec = dict(_probe1_out())
+        rec.update(name="Alpha", iso3="AAA",
+                   sources=list(_MO_REC["sources"]))
+        code, summary, saved = self._run_sweep(rec, _probe1_reply())
+        self.assertEqual(code, 1)
+        self.assertEqual(summary["counts"]["clean"], 0)
+        self.assertEqual(summary["counts"]["violations"], 1)
+        self.assertEqual(summary["n_blocking_records"], 1)
+        self.assertEqual(summary["n_blocking_findings"], 1)
+        stored = saved["audit"]["records"][0]["violations"]
+        self.assertEqual(len(stored), 2)  # both entries remain auditable
+        self.assertEqual([v["blocking"] for v in stored], [False, True])
+        self.assertFalse(stored[0]["quote_verified"])
+        self.assertTrue(stored[1]["quote_verified"])
+        self.assertTrue(stored[1]["source_quote_verified"])
 
 
 if __name__ == "__main__":

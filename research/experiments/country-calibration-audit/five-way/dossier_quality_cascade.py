@@ -806,13 +806,22 @@ def _accept_chronology_audit(entries, source_texts, prose_text,
     (with an `advisory_reason` annotation) so dateline-only unsupported-
     precision concerns remain visible for later evidence adjudication.
 
-    Deterministic duplicate/restatement control: entries sharing the same
-    kind, the same normalized date keys in the dossier quote, and the same
-    source_index are restatements of one defect (e.g. a date asserted in
-    `summary` and repeated in `outOfScopeNotes`); the first is kept as the
-    primary and later ones are marked `duplicate_of` and never block.
-    Entries whose quote carries no date are never deduplicated, and no fuzzy
-    matching is used, so distinct defects stay distinct and auditable.
+    Deterministic duplicate/restatement control is conservative: candidates
+    must share the kind, EXACT normalized dossier quote, normalized date keys,
+    and source_index. Different quote text is never collapsed merely because
+    its date/kind/source matches. Every entry is verified independently before
+    dedup; within an exact-restatement group the first independently blocking
+    member remains blocking and all other duplicates are non-blocking. Thus a
+    group blocks iff ANY member verifies and contributes at most one blocking
+    finding, regardless of entry order. The first entry remains the
+    `duplicate_of` primary and no entry is dropped. Entries whose quote carries
+    no date are never deduplicated.
+
+    Residual recall limitation: an unsupported_date entry without a verbatim
+    source_quote remains visible with source_quote_verified=False and cannot
+    block in this semantic lane. This is not a clean verification result and
+    does not weaken quote checks; the deterministic chronology gate remains a
+    separate backstop.
 
     `published_date_keys` is an optional set of (y, m, d) keys from the
     retained sources' structured `published` fields, used only to annotate
@@ -822,7 +831,7 @@ def _accept_chronology_audit(entries, source_texts, prose_text,
     norm_prose = _audit_norm(prose_text)
     published_keys = set(published_date_keys or ())
     out = []
-    seen = {}
+    dedup_groups = {}
     for e in entries:
         if not isinstance(e, dict):
             continue
@@ -862,14 +871,24 @@ def _accept_chronology_audit(entries, source_texts, prose_text,
                 rec["advisory_reason"] = "matches_structured_published"
             else:
                 rec["advisory_reason"] = "dateline_only_unsupported_precision"
-        if dates:
-            key = (kind, tuple(sorted(dates)), idx)
-            if key in seen:
-                rec["duplicate_of"] = seen[key]
-                rec["blocking"] = False
-            else:
-                seen[key] = len(out)
         out.append(rec)
+        if dates:
+            key = (kind, nq, tuple(sorted(dates)), idx)
+            dedup_groups.setdefault(key, []).append(len(out) - 1)
+    # Dedup only after every entry has independent verification/eligibility.
+    # Keep the first verified blocking member as the group's single blocking
+    # representative; an unverified primary must never hide a later verified
+    # member, and additional verified restatements must not inflate counts.
+    for indexes in dedup_groups.values():
+        if len(indexes) < 2:
+            continue
+        primary = indexes[0]
+        blocking_member = next(
+            (i for i in indexes if out[i]["blocking"]), None)
+        for i in indexes[1:]:
+            out[i]["duplicate_of"] = primary
+            if i != blocking_member:
+                out[i]["blocking"] = False
     return out
 
 
@@ -985,6 +1004,10 @@ def chronology_audit_violations(out, rec, add_cost, info=None,
             info["usage"] = usage
             info.update(status="ok", audit_status="ok",
                         attempts=attempts, cost_usd=str(total_cost))
+            # A successful bounded retry supersedes earlier truncation
+            # metadata; persisting it would misrepresent a clean final reply.
+            info.pop("finish_reason", None)
+            info.pop("truncated", None)
             info["n_violations"] = len(violations)
             info["n_blocking"] = sum(1 for v in violations if v.get("blocking"))
             info["n_advisory"] = sum(
