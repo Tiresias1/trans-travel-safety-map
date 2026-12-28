@@ -715,46 +715,306 @@ _AUDIT_KINDS = AUDIT_BLOCKING_KINDS | AUDIT_ADVISORY_KINDS
 _AUDIT_FIELDS = frozenset({
     "summary", "tangentialFactors", "localsOnly", "outOfScopeNotes"})
 
-# General date/name/auxiliary categories removed by the structural evidence
-# screen. These are linguistic categories, not review fixtures or real units.
-_AUDIT_EVIDENCE_STOPWORDS = frozenset({
-    "present", "day", "today", "now", "date", "later", "onward",
-    "onwards", "ongoing", "current", "via", "up",
-    "monday", "tuesday", "wednesday", "thursday", "friday",
-    "saturday", "sunday", "mon", "tue", "tues", "wed", "thu",
-    "thur", "thurs", "fri", "sat", "sun",
-    "de", "del", "della", "di", "da", "do", "das", "dos",
-    "van", "von", "der", "den", "ter", "ten", "la", "le",
-    "du", "des", "bin", "ben", "ib", "al", "el",
-    "am", "is", "are", "was", "were", "be", "been", "being",
-    "have", "has", "had", "having", "does", "did", "done",
-    "will", "would", "can", "could", "shall", "should", "may",
-    "might", "must", "ought", "need", "needs",
+# General linguistic closed classes for the finite-clause evidence screen.
+# These are grammatical roles, not review fixtures or real-unit names.
+_AUDIT_DETERMINERS = frozenset({
+    "a", "an", "the", "this", "that", "these", "those", "some", "any",
+    "all", "both", "each", "every", "either", "neither", "no", "another",
+    "such", "what", "which", "whose", "my", "your", "his", "her", "its",
+    "our", "their", "many", "few", "several", "much", "more", "most",
+})
+_AUDIT_PRONOUNS = frozenset({
+    "i", "you", "he", "she", "it", "we", "they", "who", "whoever",
+    "someone", "anyone", "everyone", "somebody", "anybody", "everybody",
+    "nobody", "none", "there", "this", "that", "these", "those", "what",
+    "which", "all", "both", "some",
+})
+_AUDIT_NAME_PARTICLES = frozenset({
+    "de", "del", "della", "di", "da", "do", "das", "dos", "van", "von",
+    "der", "den", "ter", "ten", "la", "le", "du", "des", "bin", "ben",
+    "ib", "al", "el",
+})
+_AUDIT_PREPOSITIONS = frozenset({
+    "about", "above", "across", "after", "against", "along", "among",
+    "around", "as", "at", "before", "behind", "below", "beneath", "beside",
+    "between", "beyond", "by", "despite", "down", "during", "except", "for",
+    "from", "in", "inside", "into", "like", "near", "of", "off", "on",
+    "onto", "out", "outside", "over", "past", "per", "since", "through",
+    "throughout", "to", "toward", "towards", "under", "underneath", "until",
+    "up", "upon", "via", "with", "within", "without",
+})
+_AUDIT_PARTICLES = frozenset({
+    "away", "back", "down", "off", "on", "out", "over", "up", "apart",
+    "together", "into", "onto",
+})
+_AUDIT_COORDINATORS = frozenset({
+    "and", "but", "or", "so", "yet", "nor", "while", "because",
+    "although", "though", "whereas",
+})
+_AUDIT_ADVERBS = frozenset({
+    "not", "n't", "also", "immediately", "still", "then", "here", "quickly",
+    "currently", "formerly", "previously", "later", "now", "today",
+    "effectively", "finally", "initially", "subsequently", "therefore",
+    "however", "thus", "rather", "just", "only", "even", "almost", "nearly",
+    "always", "often", "sometimes", "usually", "really", "likely", "perhaps",
+    "maybe", "never", "there", "when", "whenever", "where", "if",
+})
+_AUDIT_DATE_WORDS = frozenset({
+    "present", "day", "today", "now", "date", "later", "onward", "onwards",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+    "sunday", "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri",
+    "sat", "sun",
+})
+_AUDIT_MODALS = frozenset({
+    "will", "would", "can", "could", "shall", "should", "may", "might",
+    "must", "ought",
+})
+_AUDIT_BE_FORMS = frozenset({"am", "is", "are", "was", "were", "be", "been", "being"})
+_AUDIT_HAVE_FORMS = frozenset({"have", "has", "had", "having"})
+_AUDIT_DO_FORMS = frozenset({"do", "does", "did", "done"})
+_AUDIT_AUXILIARIES = (_AUDIT_BE_FORMS | _AUDIT_HAVE_FORMS | _AUDIT_DO_FORMS
+                      | _AUDIT_MODALS | frozenset({"need", "needs", "dare", "dares"}))
+_AUDIT_CLAUSE_PUNCTUATION = frozenset({
+    ".", ";", ":", ",", "!", "?", "(", ")", "[", "]", "{", "}", "\n",
+})
+_AUDIT_SINGULAR_S_HEADS = frozenset({
+    "news", "physics", "politics", "species", "series", "means", "gas",
+    "bias", "canvas", "class", "business",
+})
+_AUDIT_PLURAL_HEADS = frozenset({
+    "people", "children", "men", "women", "feet", "teeth", "mice", "geese",
 })
 
-# General event morphology distinguishes event/actor clauses from
-# lowercase or particle-bearing name-only remnants. Determiners, pronouns,
-# particles, and auxiliaries are context only: none is sufficient by itself.
-# This remains a conservative structural heuristic, not a POS parser.
-_AUDIT_EVENT_WORDS = frozenset({
-    "apply", "applies", "effect", "effective", "take", "takes", "took",
-    "taken", "rule", "rules", "remain", "remains", "become", "becomes",
-    "became", "deny", "denies", "allow", "allows", "hold", "holds",
-    "make", "makes", "report", "reports", "state", "states", "say",
-    "says", "decide", "decides", "order", "orders", "appeal", "appeals",
-    "affirm", "affirms", "reverse", "reverses", "grant", "grants",
-    "refuse", "refuses", "start", "starts", "begin", "begins", "end",
-    "ends", "pass", "passes", "publish", "publishes", "update",
-    "updates", "meet", "meets", "met", "convene", "convenes", "go",
-    "goes", "went", "gone", "continue", "seem", "appear", "change",
-    "occur", "happen", "follow",
-})
-# Actor pronouns can supply the subject of a one-word predicate ("he ruled"),
-# but cannot supply the predicate itself ("he", "they" remain fragments).
-_AUDIT_ACTOR_WORDS = frozenset({
-    "i", "you", "he", "she", "it", "we", "they", "who", "someone",
-    "anyone", "everyone",
-})
+_AUDIT_BASE_VERBS = frozenset("""
+apply effect take rule remain become deny allow hold make report state say
+decide order appeal affirm reverse grant refuse start begin end pass publish
+update meet convene go continue seem appear change occur happen follow ban
+protect uphold vacate prohibit seek write accept accuse achieve act add
+address administer adopt advise affect agree answer argue arrest arrive ask
+assert assist attach attack avoid award bar believe belong block call carry
+cause challenge charge claim clarify close commence commit compel comply
+conclude conduct confirm confront consider consist contain contend contribute
+control convict cover create declare decline defend define delay deliver
+depend describe deserve determine develop die direct disable discourage discuss
+dismiss display doubt enable enact enforce ensure enter establish examine exist
+expand expect explain explore expose extend fail file finish focus force form
+found guarantee handle hear help identify ignore imagine implement imply include
+increase indicate influence inform initiate insist intend invalidate involve
+issue join judge justify keep kill know lack launch lead learn leave legislate
+limit link list locate look maintain manage mark matter mean measure mention
+move need notify observe offer open oppose organize overrule overturn permit
+persist place plan play point pose position possess postpone practise precede
+prevent proceed proclaim produce profit promise promote prove provide punish
+pursue raise reach react read realize receive recognize recommend record reduce
+refer reflect regard register regulate reject relate relieve remember remove
+represent request require rescind resolve respond restrict result retain retire
+return reveal review revoke run satisfy serve set settle show sign stop subject
+succeed suffer suggest support suppose suspend target tell tend test threaten
+transmit treat try turn undermine understand undertake use vary violate wait
+want warn weigh withdraw work write abandon abolish accompany accomplish account
+acknowledge acquire adapt adjust admit advance advocate aid alert allocate alter
+amplify analyse analyze announce anticipate approve arbitrate assemble assign
+assume assure attain attempt attend attribute audit authorize balance blame book
+boost bound brace break breathe brief browse build burst buy calculate cancel
+capture care celebrate censor chase circulate cite climb clone coach collaborate
+comb combat combine command comment commission communicate compare compete
+compile complain complete complicate compose compound compromise compute conceal
+concede concentrate concern condense condition confer confine confuse connect
+conserve console consolidate construct consult consume contact contemplate contest
+contrast convert convey cook cool cooperate coordinate copy correct correspond
+corrupt counsel count crack craft crash crawl create credit cripple criticize
+cross crowd crush cry cultivate curb curve damage dance deal debate decay deceive
+deck decompose decrease dedicate deduce deepen defeat defy degrade delete
+deliberate demonstrate depart depict deploy deplete depress derive desert design
+destroy detail detect deviate devise devote diagnose dictate differentiate digest
+diminish dip direct disappear disappoint disapprove discharge disclose discount
+discover disease disguise dispatch display dispose dispute disrupt dissolve
+distance distract distribute divide draft drag drain dramatize draw dream dress
+drill drink drive drop drown dry dump duplicate endure engage engineer enhance
+enjoy enlarge enlighten enlist enrich enroll entertain entitle equal equip erase
+err escape estimate evacuate evaluate evaporate exchange excite exclude excuse
+execute exercise exhaust exhibit expedite expel expend experiment expert explode
+exploit export express extol extract facilitate fade fancy feed feel fence fetch
+fight figure fill film filter finance find fire fit fix flag flame flash flee
+flip float flood flow flower fold fool foot forbid forecast forget forgive fork
+formulate forsake foster foul fragment frame free freeze frequent freshen
+frighten fulfill furnish gain gamble gather gauge gaze generalize generate get
+gift glance glow glue grab grade grasp graze grease grieve grind grip groan
+guard guess guide hammer hand hang harass harm harmonize harvest hate haul haunt
+have head heal heap heat hedge help herd hire hit hole hook hope hover hug
+humble hunt hurry hurt illuminate illustrate imitate impact impede import impress
+improve improvise incur indebt index induce indulge infer infect inhibit inject
+injure innovate input inquire insert inspect inspire install instance instant
+instruct insure integrate intend interest interfere interpret interrupt intervene
+interview introduce invent invest invite involve iron isolate itch jam joke juggle
+jump key kick kiss kneel knit label labor ladle lament land language lapse lash
+late laugh launder lay leaf leak lean leap lecture lend length lessen let level
+liberate license lick lie lift light like linen listen live load loan lock lodge
+log loosen lose lot love lower loyal lubricate lunch lunge lure madden magic
+magnify mail main major manage mandate maneuver manifest manipulate manner map
+march market marry mash mask master match mate meander mediate medicate melt
+memorize mend mention mentor merge merit mesmerize meter method metric migrate
+mild militate mimic mine minister minor mint minute mirror mislead miss mist mix
+mobilize mock model modernize modify mold moment monitor monopolize mount mourn
+muddle mug multiply murder muscle museum mutate nail name narrate narrow nation
+native naturalize navigate near neaten negotiate nest network neutralize nominate
+note notice nourish novel nurture obey object oblige obtain occupy offend offset
+oil omit open operate opine opt optimize orbit orient originate ornament oust
+output outsource outweigh overflow owe own pace pack package pad page pain paint
+pair pan panic paper park parse part participate partition paste patch patent
+patrol pattern pause pave pay peel peer penalize pencil penetrate pension perceive
+perform perish persuade pertain perturb peruse phone photograph phrase pick picture
+piece pilot pinch pitch pivot plague plait plane plant plate plead please plight
+plot plunge poison police polish politicize pollute ponder pool pop portend post
+postulate pour practice pray preach precede precipitate predict prefer prefix
+prepare prescribe present preserve press pretend prevail preview previous price
+prick print prior prioritize prison privatize prize probe problem process procure
+prod product profess profile program progress project proliferate prolong prompt
+pronounce proof propagate propel property prophesy prosecute prospect protest
+protrude provoke prune public pull pulp pulse pump punctuate purchase purge purify
+purpose push put puzzle qualify quarrel query quest question queue quit quote race
+radiate ram ranch randomize range rank rap rarefy rat rate ratio ready reap rear
+reason rebut recall recite recollect recover recruit rectify recur recycle reed
+refine reform refrain refresh refrigerate refund regenerate regret rehearse reign
+rejoin relax release rely remark remedy remind remiss render renew renounce rent
+repair repeat repel reply reproach reproduce request rescue research resemble
+resent reserve resist resort resource respect rest restore restrain resume
+retaliate retrieve retrospect revive revolve reward rhyme rid ride ring rip risk
+ritual rival roam roast rob rock roll romanticize rotate rough round route routine
+row rub rude ruin rumble rush sack sacrifice sadden safe sail salt salute salvage
+sample sanction satisfy sate saturate save saw scale scan scare scatter scene
+schedule scheme school scorch score scout scrap scrape scratch scream screen script
+scrub search season seat second secrete section secure segregate seize select sell
+send sense separate serene serial settle sever shave shed shelter shift shine ship
+shiver shock shoe shoot shop shove shred shrink shrug shut side sigh sight signal
+simplify simulate sing single sink sip site situate size sketch ski skill skim skip
+slab slam slap slash sleet sleep slice slide slight slim slip slope slot slow smash
+smell smile smoke smooth snack snail snap snatch sneeze soar sob soak soften solar
+solve somersault sort sound soup source spare spark speak special specialize specify
+spell spend spill spin spiral spirit spit splash split spoil sponsor spot spread
+spring spur square squeeze stable stack staff stage stain stair stake stale stalk
+stall stamp stand staple station stay steady steal steam steel steep steer stem step
+stereotype stick stiffen sting stir stitch stock stoop store storm story stow strain
+strap strategy straw stream strengthen stress stretch string strip stroke stroll
+strong structure struggle study stuff stumble stun subdue submerge submit subscribe
+substance subtract suck suffice suit sum summarize summon sun superimpose supersede
+supplement suppress surge surmise surmount surround survey survive suspect sustain
+swallow swear sweep swell swim swing switch symmetrize sympathize synchronize
+synthesize system table tackle tag tail tale talk tame tangle tap task taste tax
+teach team tear tease telephone temper tension tent term terminate testify text
+thank thrash thread thrive throw thrust thumb thunder tick tickle tie tilt time tip
+tire title toast toil tolerate tomato tone tool topple torch torment toss total
+touch tour tow tower trace track trade trail train transfer transform translate
+transport trap travel tremble trick trigger trim trip triumph troll trouble trot
+trumpet trust tub tug tumble tune tunnel turbine tutor twist type typify ugly
+ulcerate umbrage unanchor uncle undergo undo unplug unscrew unusual upgrade upper
+upset urban urge utilize utter vacuum vague validate value vanish vassal veil veer
+vendor veneer venture venue verb verify verse version vest veto vibrate vice victim
+view virtual visualize vital vivify vocalize voice volition vote vow wade waft wag
+wage waive wake walk wall wallow waltz wander warehouse war warm wash waste watch
+water wave wax wean wear weave wed welcome wend west whale wharf wheat wheel whelp
+whisper whistle white whole wholesale wicked widen wield wife wild win window wing
+wink wipe wire wisdom wise wish wit witness wizard wobble woo word world worm worry
+worse worship worst worth wound wrap wreck wrench wrestle wriggle wrong xerox yacht
+yawn yearn yell yellow yelp yodel yield young zeal zero zone zoom
+""".split())
+
+# General English irregular paradigms: base -> (simple past, past participle).
+# The reverse index recognizes held-out forms without fitting review excerpts.
+_AUDIT_IRREGULAR_VERBS = {
+    "be": ("was/were", "been"), "have": ("had", "had"),
+    "do": ("did", "done"), "say": ("said", "said"),
+    "hold": ("held", "held"), "find": ("found", "found"),
+    "come": ("came", "come"), "strike": ("struck", "struck/stricken"),
+    "take": ("took", "taken"), "uphold": ("upheld", "upheld"),
+    "become": ("became", "become"), "begin": ("began", "begun"),
+    "go": ("went", "gone"), "meet": ("met", "met"),
+    "make": ("made", "made"), "know": ("knew", "known"),
+    "see": ("saw", "seen"), "give": ("gave", "given"),
+    "get": ("got", "got/gotten"), "put": ("put", "put"),
+    "set": ("set", "set"), "cut": ("cut", "cut"),
+    "let": ("let", "let"), "read": ("read", "read"),
+    "write": ("wrote", "written"), "break": ("broke", "broken"),
+    "choose": ("chose", "chosen"), "drive": ("drove", "driven"),
+    "fall": ("fell", "fallen"), "feel": ("felt", "felt"),
+    "keep": ("kept", "kept"), "leave": ("left", "left"),
+    "lose": ("lost", "lost"), "pay": ("paid", "paid"),
+    "run": ("ran", "run"), "send": ("sent", "sent"),
+    "sit": ("sat", "sat"), "stand": ("stood", "stood"),
+    "tell": ("told", "told"), "think": ("thought", "thought"),
+    "understand": ("understood", "understood"),
+    "bring": ("brought", "brought"), "buy": ("bought", "bought"),
+    "catch": ("caught", "caught"), "teach": ("taught", "taught"),
+    "fight": ("fought", "fought"), "seek": ("sought", "sought"),
+    "sell": ("sold", "sold"), "spend": ("spent", "spent"),
+    "build": ("built", "built"), "draw": ("drew", "drawn"),
+    "grow": ("grew", "grown"), "throw": ("threw", "thrown"),
+    "fly": ("flew", "flown"), "hear": ("heard", "heard"),
+    "hide": ("hid", "hidden"), "ride": ("rode", "ridden"),
+    "rise": ("rose", "risen"), "shake": ("shook", "shaken"),
+    "show": ("showed", "shown"), "sing": ("sang", "sung"),
+    "sink": ("sank", "sunk"), "sleep": ("slept", "slept"),
+    "speak": ("spoke", "spoken"), "steal": ("stole", "stolen"),
+    "swear": ("swore", "sworn"), "swim": ("swam", "swum"),
+    "tear": ("tore", "torn"), "wake": ("woke", "woken"),
+    "wear": ("wore", "worn"), "win": ("won", "won"),
+    "wind": ("wound", "wound"), "abide": ("abode/abided", "abided"),
+    "arise": ("arose", "arisen"), "awake": ("awoke", "awoken"),
+    "bear": ("bore", "borne"), "beat": ("beat", "beaten"),
+    "bend": ("bent", "bent"), "bet": ("bet", "bet"),
+    "bid": ("bid", "bid"), "bind": ("bound", "bound"),
+    "bite": ("bit", "bitten"), "bleed": ("bled", "bled"),
+    "blow": ("blew", "blown"), "breed": ("bred", "bred"),
+    "broadcast": ("broadcast", "broadcast"), "burst": ("burst", "burst"),
+    "cast": ("cast", "cast"), "cling": ("clung", "clung"),
+    "creep": ("crept", "crept"), "deal": ("dealt", "dealt"),
+    "dig": ("dug", "dug"), "dream": ("dreamt/dreamed", "dreamt/dreamed"),
+    "dwell": ("dwelt", "dwelt"), "feed": ("fed", "fed"),
+    "flee": ("fled", "fled"), "forbid": ("forbade", "forbidden"),
+    "forget": ("forgot", "forgotten"), "forgive": ("forgave", "forgiven"),
+    "forsake": ("forsook", "forsaken"), "freeze": ("froze", "frozen"),
+    "grind": ("ground", "ground"), "hang": ("hung", "hung"),
+    "hit": ("hit", "hit"), "hurt": ("hurt", "hurt"),
+    "kneel": ("knelt", "knelt"), "lay": ("laid", "laid"),
+    "lead": ("led", "led"), "lean": ("leant/leaned", "leant/leaned"),
+    "leap": ("leapt/leaped", "leapt/leaped"),
+    "learn": ("learnt/learned", "learnt/learned"),
+    "light": ("lit", "lit"), "mean": ("meant", "meant"),
+    "mistake": ("mistook", "mistaken"), "overcome": ("overcame", "overcome"),
+    "overtake": ("overtook", "overtaken"), "prove": ("proved", "proven"),
+    "quit": ("quit", "quit"), "rid": ("rid", "rid"),
+    "ring": ("rang", "rung"), "saw": ("sawed", "sawn"),
+    "sew": ("sewed", "sewn"), "shear": ("sheared", "shorn"),
+    "shed": ("shed", "shed"), "shine": ("shone", "shone"),
+    "shoot": ("shot", "shot"), "shrink": ("shrank", "shrunk"),
+    "shut": ("shut", "shut"), "slide": ("slid", "slid"),
+    "sling": ("slung", "slung"), "slink": ("slunk", "slunk"),
+    "smell": ("smelt/smelled", "smelt/smelled"),
+    "sow": ("sowed", "sown"), "speed": ("sped", "sped"),
+    "spell": ("spelt/spelled", "spelt/spelled"),
+    "spill": ("spilt/spilled", "spilt/spilled"), "spin": ("spun", "spun"),
+    "spit": ("spat", "spat"), "split": ("split", "split"),
+    "spoil": ("spoilt/spoiled", "spoilt/spoiled"),
+    "spread": ("spread", "spread"), "spring": ("sprang", "sprung"),
+    "stick": ("stuck", "stuck"), "sting": ("stung", "stung"),
+    "stink": ("stank", "stunk"), "stride": ("strode", "stridden"),
+    "string": ("strung", "strung"), "strive": ("strove", "striven"),
+    "sweep": ("swept", "swept"), "swing": ("swung", "swung"),
+    "thrive": ("throve/thrived", "thrived"), "tread": ("trod", "trodden"),
+    "undergo": ("underwent", "undergone"), "underlie": ("underlay", "underlain"),
+    "undertake": ("undertook", "undertaken"), "upset": ("upset", "upset"),
+    "waylay": ("waylaid", "waylaid"), "wed": ("wed", "wed"),
+    "withhold": ("withheld", "withheld"), "withstand": ("withstood", "withstood"),
+    "wring": ("wrung", "wrung"),
+}
+_AUDIT_IRREGULAR_REVERSE = {}
+for _base, (_past, _participle) in _AUDIT_IRREGULAR_VERBS.items():
+    for _form, _label in ((_past, "simple_past"),
+                          (_participle, "past_participle")):
+        for _variant in _form.split("/"):
+            _AUDIT_IRREGULAR_REVERSE.setdefault(_variant, []).append(
+                (_label, _base))
+
 
 # Audit-local calendar recognition is deliberately independent of the
 # deterministic gate's advisory year cutoff. Keep its 1800 historical lower
@@ -796,80 +1056,497 @@ _AUDIT_ATTRIBUTION_RE = re.compile(
     re.I)
 
 
-def _audit_event_like(word):
-    """Whether a word has general event/verb morphology or usage."""
-    w = word.lower()
-    if w in _AUDIT_EVENT_WORDS:
+def _audit_verb_parses(word):
+    """Return (form, base, known-base) possibilities for one word.
+
+    Forms are base, third_person, simple_past, present_participle, and
+    past_participle (plus present for finite be). Regular suffixes are
+    productive; irregular forms come from the general paradigm table. A
+    participle is never by itself a finite predicate.
+    """
+    w = str(word or "").strip().lower()
+    if not w or not re.search(r"[^\W\d_]", w, flags=re.UNICODE):
+        return []
+    parses = []
+
+    def add(form, base, known=None):
+        if not base:
+            return
+        if known is None:
+            known = base in _AUDIT_BASE_VERBS or base in _AUDIT_IRREGULAR_VERBS
+        item = (form, base, bool(known))
+        if item not in parses:
+            parses.append(item)
+
+    if w in _AUDIT_BASE_VERBS or w in _AUDIT_IRREGULAR_VERBS:
+        add("base", w, True)
+    for form, base in _AUDIT_IRREGULAR_REVERSE.get(w, ()):
+        add(form, base, True)
+    if w in ("am", "is", "are"):
+        add("present", "be", True)
+    if w == "has":
+        add("third_person", "have", True)
+    if w == "does":
+        add("third_person", "do", True)
+
+    # Productive regular third-person present inflection.
+    third_bases = []
+    if w.endswith("ies") and len(w) > 4:
+        third_bases.append(w[:-3] + "y")
+    elif w.endswith("es") and len(w) > 3:
+        third_bases.extend((w[:-2], w[:-1]))
+    elif w.endswith("s") and not w.endswith("ss") and len(w) > 2:
+        third_bases.append(w[:-1])
+    for base in third_bases:
+        add("third_person", base)
+
+    # Productive regular simple-past/past-participle inflection. The two
+    # readings remain intentionally ambiguous without an auxiliary.
+    past_bases = []
+    if w.endswith("ied") and len(w) > 4:
+        past_bases.append(w[:-3] + "y")
+    elif w.endswith("ed") and len(w) > 3:
+        stem = w[:-2]
+        past_bases.extend((stem, stem + "e"))
+        if len(stem) > 2 and stem[-1] == stem[-2]:
+            past_bases.append(stem[:-1])
+    for base in past_bases:
+        add("simple_past", base)
+        add("past_participle", base)
+
+    # Productive present-participle inflection; finite be/have is required
+    # by the clause parser before this form can prove a predicate.
+    if w.endswith("ing") and len(w) > 4:
+        stem = w[:-3]
+        ing_bases = [stem, stem + "e"]
+        if len(stem) > 2 and stem[-1] == stem[-2]:
+            ing_bases.append(stem[:-1])
+        for base in ing_bases:
+            add("present_participle", base)
+    return parses
+
+
+def _audit_verb_forms(word):
+    """Return the possible linguistic form labels for *word*."""
+    return frozenset(form for form, _base, _known in _audit_verb_parses(word))
+
+
+def _audit_mask_evidence_dates(text):
+    """Replace date/range adjuncts with DATE tokens, preserving word order."""
+    t = CR._chrono_norm_text(html.unescape(str(text or "")))
+    t = re.sub(r"<[^>]+>", " ", t).strip()
+    if not t:
+        return ""
+    remainder = t
+    for pattern in (_AUDIT_OPEN_RANGE_RE, _AUDIT_CLOSED_RANGE_RE):
+        remainder = pattern.sub(" DATE ", remainder)
+    date_patterns = (
+        *_AUDIT_FULL_DATE_PATTERNS,
+        CR._FRAG_DMY, CR._FRAG_MDY, CR._RANGE_MDY, CR._RANGE_DMY,
+        CR._REL_NEXT, CR._REL_PREV, CR._CHRISTMAS, CR._NEW_YEARS,
+        CR._ORDINAL_DAY, _AUDIT_DECADE_RE, _AUDIT_YEAR_RE,
+        _AUDIT_MONTH_YEAR_RE,
+    )
+    for pattern in date_patterns:
+        remainder = pattern.sub(" DATE ", remainder)
+
+    def mask_month(match):
+        # May is also a modal. Date-bearing May phrases have already been
+        # masked above; leaving the bare word lets "the court may apply"
+        # parse normally while bare May still fails for lack of a clause.
+        if match.group(0).lower().rstrip(".") == "may":
+            return match.group(0)
+        return " DATE "
+
+    remainder = re.sub(
+        r"\b(?:" + CR._MON_RE + r")\.?(?!\w)", mask_month,
+        remainder, flags=re.I)
+    remainder = re.sub(
+        r"\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+        r"mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b",
+        " DATE ", remainder, flags=re.I)
+    return re.sub(r"\s+", " ", remainder).strip()
+
+
+def _audit_tokenize_masked(masked):
+    raw = re.findall(
+        r"DATE|[^\W\d_]+(?:[-'][^\W\d_]+)*|\d+|[^\w\s]",
+        str(masked or ""), flags=re.I | re.UNICODE)
+    return ["DATE" if token.upper() == "DATE" else token.lower()
+            for token in raw]
+
+
+def _audit_coerce_tokens(tokens):
+    if isinstance(tokens, str):
+        return _audit_tokenize_masked(_audit_mask_evidence_dates(tokens))
+    result = []
+    for token in tokens:
+        if isinstance(token, (tuple, list)):
+            token = " ".join(str(part) for part in token)
+        value = str(token).strip().lower()
+        if value:
+            result.append("DATE" if value.upper() == "DATE" else value)
+    return result
+
+
+def _audit_np_head(token):
+    if token in _AUDIT_PRONOUNS:
         return True
-    if len(w) > 4 and w.endswith(("ed", "ing")):
+    if token == "DATE" or not re.search(r"[^\W\d_]", token, flags=re.UNICODE):
+        return False
+    if (token in _AUDIT_DETERMINERS or token in _AUDIT_NAME_PARTICLES
+            or token in _AUDIT_PREPOSITIONS or token in _AUDIT_PARTICLES
+            or token in _AUDIT_COORDINATORS or token in _AUDIT_AUXILIARIES
+            or token in _AUDIT_DATE_WORDS or token in _AUDIT_ADVERBS
+            or token in _AUDIT_CLAUSE_PUNCTUATION):
+        return False
+    return True
+
+
+def _audit_np_token(token):
+    return (_audit_np_head(token) or token in _AUDIT_DETERMINERS
+            or token in _AUDIT_NAME_PARTICLES)
+
+
+def _audit_np_prefix(tokens, start, limit):
+    heads = []
+    i = start
+    while i < limit and _audit_np_token(tokens[i]):
+        if _audit_np_head(tokens[i]):
+            heads.append(tokens[i])
+        i += 1
+    return i, heads
+
+
+def _audit_subject_prefix_ok(prefix):
+    if not prefix:
         return True
-    if len(w) > 5 and w.endswith("en"):
+    if prefix[-1] in (_AUDIT_PREPOSITIONS | _AUDIT_DETERMINERS
+                      | _AUDIT_NAME_PARTICLES | _AUDIT_AUXILIARIES
+                      | _AUDIT_MODALS | _AUDIT_COORDINATORS):
+        return False
+    for token in prefix:
+        if token in _AUDIT_COORDINATORS or token in _AUDIT_AUXILIARIES:
+            return False
+        if any(form == "simple_past"
+               for form, _base, _known in _audit_verb_parses(token)):
+            return False
+    return True
+
+
+def _audit_adverbial_sequence(tokens):
+    """Whether tokens are date/adverb/prepositional adjuncts only."""
+    i = 0
+    seen = False
+    while i < len(tokens):
+        token = tokens[i]
+        if (token == "DATE" or token in _AUDIT_ADVERBS
+                or token in _AUDIT_DATE_WORDS):
+            seen = True
+            i += 1
+            continue
+        if token in _AUDIT_PREPOSITIONS or token in _AUDIT_PARTICLES:
+            seen = True
+            i += 1
+            while i < len(tokens) and tokens[i] in _AUDIT_ADVERBS:
+                i += 1
+            if i < len(tokens) and (tokens[i] == "DATE"
+                                    or tokens[i] in _AUDIT_DATE_WORDS
+                                    or _audit_np_token(tokens[i])):
+                i += 1
+                while i < len(tokens) and (tokens[i] == "DATE"
+                                           or tokens[i] in _AUDIT_DATE_WORDS
+                                           or _audit_np_token(tokens[i])):
+                    i += 1
+            elif token not in _AUDIT_PARTICLES:
+                return False
+            continue
+        return False
+    return seen
+
+
+def _audit_subject_agreement(heads, np_tokens):
+    head = heads[-1]
+    if head == "i":
+        return "i"
+    if head in ("you", "we", "they", "these", "those", "both"):
+        return "plural"
+    if head in ("he", "she", "it", "this", "that", "someone", "anyone",
+                "everyone", "somebody", "anybody", "everybody", "nobody"):
+        return "singular"
+    if head in ("who", "whoever", "none", "there", "what", "which", "some"):
+        return "unknown"
+    if head in ("all",):
+        return "plural"
+    if any(token in ("these", "those", "many", "few", "several", "both")
+           for token in np_tokens):
+        return "plural"
+    if any(token in ("a", "an", "each", "every", "either", "neither")
+           for token in np_tokens):
+        return "singular"
+    if head in _AUDIT_PLURAL_HEADS:
+        return "plural"
+    if (len(head) > 3 and head.endswith("s")
+            and head not in _AUDIT_SINGULAR_S_HEADS):
+        return "plural"
+    return "singular"
+
+
+def _audit_subject_before(tokens, predicate):
+    """Find a nominal/pronoun subject and its clear agreement, if any."""
+    for start in range(predicate):
+        if not _audit_np_token(tokens[start]):
+            continue
+        end, heads = _audit_np_prefix(tokens, start, predicate)
+        if not heads:
+            continue
+        if end < predicate and not _audit_adverbial_sequence(tokens[end:predicate]):
+            continue
+        if not _audit_subject_prefix_ok(tokens[:start]):
+            continue
+        return _audit_subject_agreement(heads, tokens[start:end])
+    return None
+
+
+def _audit_skip_adverbs(tokens, index):
+    while index < len(tokens) and tokens[index] in _AUDIT_ADVERBS:
+        index += 1
+    return index
+
+
+def _audit_real_complement(tokens, index):
+    """A non-date lexical/pronominal complement, not just grammar words."""
+    for token in tokens[index:]:
+        if token in _AUDIT_PRONOUNS:
+            return True
+        if _audit_np_head(token):
+            return True
+    return False
+
+
+def _audit_participles(tokens, index):
+    if index >= len(tokens):
+        return []
+    return [item for item in _audit_verb_parses(tokens[index])
+            if item[0] in ("present_participle", "past_participle")]
+
+
+def _audit_agreement_allows(agreement, form):
+    if agreement == "unknown":
         return True
-    # Regular third-person/plural inflection is accepted only when its base
-    # is a known event predicate; an arbitrary name ending in "s" is not enough.
-    if len(w) > 4 and w.endswith("es") and w[:-2] in _AUDIT_EVENT_WORDS:
+    if form == "base":
+        return agreement in ("plural", "i")
+    if form == "third_person":
+        return agreement == "singular"
+    return True
+
+
+def _audit_be_agreement(agreement, token):
+    if agreement == "unknown":
         return True
-    return bool(len(w) > 4 and w.endswith("s") and not w.endswith("ss")
-                and w[:-1] in _AUDIT_EVENT_WORDS)
+    if token == "am":
+        return agreement == "i"
+    if token == "is":
+        return agreement == "singular"
+    if token == "are":
+        return agreement == "plural"
+    if token == "was":
+        return agreement in ("singular", "i")
+    if token == "were":
+        return agreement == "plural"
+    return False
+
+
+def _audit_have_agreement(agreement, token):
+    if token == "had":
+        return True
+    return _audit_agreement_allows(
+        agreement, "third_person" if token == "has" else "base")
+
+
+def _audit_do_agreement(agreement, token):
+    if token == "did":
+        return True
+    return _audit_agreement_allows(
+        agreement, "third_person" if token == "does" else "base")
+
+
+def _audit_be_complement(tokens, index):
+    index = _audit_skip_adverbs(tokens, index)
+    if index >= len(tokens):
+        return False
+    participles = _audit_participles(tokens, index)
+    if participles:
+        # Perfect/progressive/passive chains need a lexical participle or a
+        # real copula complement; "is being"/"has been" alone are incomplete.
+        if any(base == "be" for _form, base, _known in participles):
+            return _audit_be_complement(tokens, index + 1)
+        return True
+    return _audit_real_complement(tokens, index)
+
+
+def _audit_have_phrase(tokens, index):
+    index = _audit_skip_adverbs(tokens, index + 1)
+    participles = _audit_participles(tokens, index)
+    if not participles:
+        return False
+    if any(base == "be" for _form, base, _known in participles):
+        return _audit_be_complement(tokens, index + 1)
+    return True
+
+
+def _audit_base_at(tokens, index):
+    if index >= len(tokens):
+        return []
+    return [item for item in _audit_verb_parses(tokens[index])
+            if item[0] == "base" and item[2]]
+
+
+def _audit_modal_phrase(tokens, index):
+    index = _audit_skip_adverbs(tokens, index + 1)
+    if index < len(tokens) and tokens[index] == "to" and tokens[index - 1] == "ought":
+        index += 1
+    bases = _audit_base_at(tokens, index)
+    if not bases:
+        return False
+    base = bases[0][1]
+    if base == "be":
+        return _audit_be_complement(tokens, index + 1)
+    if base == "have":
+        following = _audit_skip_adverbs(tokens, index + 1)
+        participles = _audit_participles(tokens, following)
+        if participles:
+            if any(b == "be" for _form, b, _known in participles):
+                return _audit_be_complement(tokens, following + 1)
+            return True
+        return _audit_real_complement(tokens, index + 1)
+    if base == "do":
+        return _audit_real_complement(tokens, index + 1)
+    return True
+
+
+def _audit_aux_lexical_fallback(tokens, index, agreement, kind):
+    if not _audit_real_complement(tokens, index + 1):
+        return False
+    token = tokens[index]
+    if kind == "have":
+        return _audit_have_agreement(agreement, token)
+    return _audit_do_agreement(agreement, token)
+
+
+def _audit_lexical_predicate(tokens, index, agreement):
+    for form, base, known in _audit_verb_parses(tokens[index]):
+        if base in ("be", "have", "do") or base in _AUDIT_MODALS:
+            continue
+        if form == "simple_past":
+            # Unknown regular -ed needs clausal complement structure; known
+            # paradigms can be intransitive (held/found/came/struck/applied).
+            if known or _audit_real_complement(tokens, index + 1):
+                return True
+        elif form == "third_person":
+            if (_audit_agreement_allows(agreement, form)
+                    and (known or _audit_real_complement(tokens, index + 1))):
+                return True
+        elif form == "base":
+            if known and _audit_agreement_allows(agreement, form):
+                return True
+    return False
+
+
+def _audit_segment_has_finite_clause(tokens):
+    for index, token in enumerate(tokens):
+        agreement = _audit_subject_before(tokens, index)
+        if agreement is None:
+            continue
+        if token in _AUDIT_MODALS:
+            if _audit_modal_phrase(tokens, index):
+                return True
+            continue
+        if token in ("am", "is", "are", "was", "were"):
+            if (_audit_be_agreement(agreement, token)
+                    and _audit_be_complement(tokens, index + 1)):
+                return True
+            continue
+        if token in ("have", "has", "had"):
+            if not _audit_have_agreement(agreement, token):
+                continue
+            if (_audit_have_phrase(tokens, index)
+                    or _audit_aux_lexical_fallback(
+                        tokens, index, agreement, "have")):
+                return True
+            continue
+        if token in ("do", "does", "did"):
+            if not _audit_do_agreement(agreement, token):
+                continue
+            following = _audit_skip_adverbs(tokens, index + 1)
+            if (_audit_base_at(tokens, following)
+                    or _audit_aux_lexical_fallback(
+                        tokens, index, agreement, "do")):
+                return True
+            continue
+        if _audit_lexical_predicate(tokens, index, agreement):
+            return True
+    return False
+
+
+def _audit_clause_segments(tokens):
+    segments = []
+    segment = []
+    for token in tokens:
+        if (token in _AUDIT_CLAUSE_PUNCTUATION
+                or token in _AUDIT_COORDINATORS):
+            if segment:
+                segments.append(segment)
+                segment = []
+        else:
+            segment.append(token)
+    if segment:
+        segments.append(segment)
+    return segments
+
+
+def _audit_has_finite_clause(tokens):
+    """Whether any coordinated/punctuated segment has a finite clause.
+
+    A nominal/pronoun subject is mandatory. Lexical predicates require an
+    agreeing present or simple-past form; modal, perfect, progressive/passive,
+    and copula constructions require their complete auxiliary/complement
+    structure. Dates, determiners, pronouns, particles, and auxiliaries never
+    supply the predicate by themselves.
+    """
+    tokens = _audit_coerce_tokens(tokens)
+    return any(_audit_segment_has_finite_clause(segment)
+               for segment in _audit_clause_segments(tokens))
 
 
 def _audit_evidence_fragment(text):
     """Return True for normalized-empty or structurally inadequate evidence.
 
-    Date/range/weekday/name-particle/auxiliary context is removed before the
-    remaining words are screened for event/actor clause structure. This catches
-    lowercase name-only phrases as well as title-case ones; capitalization alone
-    is never sufficient. Ordinary sentence-initial elliptical clauses such as
-    "Effective 3 March 2020" and genuine event/actor clauses remain acceptable.
-
-    This is not a full grammar parser. Event morphology can be ambiguous for
-    unusual names or noun/verb homographs; those residual ambiguities are
-    documented rather than resolved with real-unit names or review-string
-    blacklists. A determiner, pronoun, particle, or auxiliary never proves an
-    event/actor predicate on its own.
+    This is a conservative finite-clause heuristic, not a full POS parser.
+    Regular -ed can be simple past or a reduced-relative participle, and -s
+    can be a verb or plural noun; clause position and agreement reduce but do
+    not eliminate those ambiguities. Unknown irregular/base forms can still
+    false-reject, and unusual noun/verb homographs can false-accept. Subject-
+    less excerpts are intentionally outside the complete-clause contract.
     """
     t = CR._chrono_norm_text(html.unescape(str(text or "")))
-    t = re.sub(r"<[^>]+>", " ", t).strip()
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    # Normalized-empty failure is deliberately before date masking/parsing.
     if not t:
         return True
-    remainder = t
-    date_removed = False
-    for pattern in (_AUDIT_OPEN_RANGE_RE, _AUDIT_CLOSED_RANGE_RE):
-        remainder, count = pattern.subn(" ", remainder)
-        date_removed = date_removed or bool(count)
-    date_patterns = (
-        *_AUDIT_FULL_DATE_PATTERNS,
-        CR._FRAG_DMY, CR._FRAG_MDY, CR._RANGE_MDY, CR._RANGE_DMY,
-        CR._REL_NEXT, CR._REL_PREV, CR._CHRISTMAS, CR._NEW_YEARS,
-        CR._ORDINAL_DAY, _AUDIT_YEAR_RE, _AUDIT_DECADE_RE,
-        _AUDIT_MONTH_YEAR_RE,
-    )
-    for pattern in date_patterns:
-        remainder, count = pattern.subn(" ", remainder)
-        date_removed = date_removed or bool(count)
-    remainder, count = re.subn(
-        r"\b(?:" + CR._MON_RE + r")\.?(?!\w)", " ", remainder, flags=re.I)
-    date_removed = date_removed or bool(count)
-    words = re.findall(r"[^\W\d_]+", remainder, flags=re.UNICODE)
-    stopwords = CR._NON_PROPER_CAP | _AUDIT_EVIDENCE_STOPWORDS
-    content = [w for w in words if w.lower() not in stopwords]
-    if not content:
+    masked = _audit_mask_evidence_dates(t)
+    tokens = _audit_tokenize_masked(masked)
+    if not tokens:
         return True
-    if len(content) == 1:
-        # A lone word needs date context or an actor subject as well as an
-        # event-like predicate. Thus "Effective 3 March 2020" and "he ruled"
-        # pass, while "Alice 2023", "the report", and "they" do not.
-        if not _audit_event_like(content[0]):
-            return True
-        if date_removed:
-            return False
-        return not any(w.lower() in _AUDIT_ACTOR_WORDS for w in words)
-    # Multiword title-case remnants are name-only even if one component has
-    # ambiguous event morphology. Other remnants need an actual event-like
-    # predicate; determiners/pronouns/particles cannot supply that predicate.
-    if all(w[:1].isupper() for w in content):
-        return True
-    return not any(_audit_event_like(w) for w in content)
+    segments = _audit_clause_segments(tokens)
+    # The one documented subject-less construction is a sentence/clause-
+    # initial effective-date label, not a general adjective/noun + date rule.
+    if any(len(segment) == 2 and segment[0] == "effective"
+           and segment[1] == "DATE" for segment in segments):
+        return False
+    return not any(_audit_segment_has_finite_clause(segment)
+                   for segment in segments)
 
 
 def _audit_year_sensible(year):
@@ -886,6 +1563,19 @@ def _audit_date_end_bound(key):
     # full-date keys retain their actual validated day.
     y, mo, day = key
     return (int(y), int(mo or 12), int(day or 31))
+
+
+def _audit_closed_range_ambiguous(start, end):
+    """Whether endpoint precision/order leaves a closed range ambiguous."""
+    if start == end:
+        return False
+    s_lo = _audit_date_start_bound(start)
+    s_hi = _audit_date_end_bound(start)
+    e_lo = _audit_date_start_bound(end)
+    e_hi = _audit_date_end_bound(end)
+    # Only a provably ordered pair gets forward interval semantics. Definite
+    # reversals and precision-indeterminate orderings remain unknown.
+    return not (s_hi <= e_lo and s_lo <= e_hi)
 
 
 def _audit_date_point(text):
@@ -932,8 +1622,8 @@ def _audit_date_keys(text):
         start = _audit_date_point(m.group("start"))
         end = _audit_date_point(m.group("end"))
         if start is not None and end is not None:
-            if _audit_date_end_bound(end) < _audit_date_start_bound(start):
-                end = None  # reversed/ambiguous ranges must not false-reject
+            # Preserve both valid endpoints in their original order. Range
+            # ambiguity is handled at interval comparison, not by erasure.
             keys.add((start, end))
             occupied.append(m.span())
     for pattern in _AUDIT_FULL_DATE_PATTERNS:
@@ -965,6 +1655,8 @@ def _audit_date_keys(text):
 def _audit_date_key_interval(key):
     if isinstance(key[0], tuple):
         start, end = key
+        if end is not None and _audit_closed_range_ambiguous(start, end):
+            return None, None  # unknown closed interval, not forward-open
         return (_audit_date_start_bound(start),
                 None if end is None else _audit_date_end_bound(end))
     return _audit_date_start_bound(key), _audit_date_end_bound(key)
@@ -981,6 +1673,9 @@ def _audit_date_keys_overlap(left, right):
         lstart, lend = _audit_date_key_interval(lkey)
         for rkey in right:
             rstart, rend = _audit_date_key_interval(rkey)
+            # An ambiguous/reversed closed range cannot prove disjointness.
+            if lstart is None or rstart is None:
+                return True
             if lend is None and rend is None:
                 return True
             if lend is None:

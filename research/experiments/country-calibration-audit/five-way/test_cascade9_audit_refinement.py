@@ -322,11 +322,11 @@ class TestDuplicateRestatementControl(unittest.TestCase):
         entries = [
             {"field": "summary",
              "quote": "It also cites the court award, recording strip searches.",
-             "source_index": 0, "source_quote": "a newspaper report of a court award",
+             "source_index": 0, "source_quote": "a dissertation cites a newspaper report of a court award",
              "kind": "attribution_drift"},
             {"field": "outOfScopeNotes",
              "quote": "It also cites the court award, recording showering privacy.",
-             "source_index": 0, "source_quote": "a newspaper report of a court award",
+             "source_index": 0, "source_quote": "a dissertation cites a newspaper report of a court award",
              "kind": "attribution_drift"},
         ]
         vs = C._accept_chronology_audit(entries, texts, prose)
@@ -639,6 +639,11 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
             "some sentence", "the alice de ville", "they", "it is",
             "de van", "is was", "they they they", "de van der den",
             "is was were been", "alice jones", "the report",
+            "the ruling 3 March 2020", "the meeting 2023",
+            "Smith ruling 2023", "alice reporting 2023",
+            "the building 2023", "the written 2023",
+            "the broken 2023", "the city planning 2023",
+            "the committee meeting 2023", "the painted 2023",
         )
         for fragment in fragments:
             with self.subTest(fragment=fragment):
@@ -649,10 +654,48 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
             "court ruled", "alice smith ruled in 2023",
             "the rule remains in 2023", "he ruled", "they report",
             "the policy continues in 2023",
+            "the court held on 3 March 2020",
+            "the court found on 3 March 2020",
+            "the ban came into force on 3 March 2020",
+            "the court struck down the law in 2023",
+            "the law bans care in 2023",
+            "the policy protects visitors in 2023",
+            "the court vacated the ruling in 2024",
+            "the statute prohibits discrimination in 2024",
+            "the court sought review in 2024",
+            "the judge wrote the opinion in 2024",
+            "the injunction was denied in 2023",
+            "the court has held the law valid",
+            "they would appeal",
+            "the Act took effect 28 August 2023",
+            "trial ruling on 25 November 2024 upheld the law; counsel said they would appeal",
+            "state supreme court affirmed on 13 January 2026",
+            "the ruling 2023; the court held on 3 March 2020",
         )
         for text in sufficient:
             with self.subTest(text=text):
                 self.assertFalse(C._audit_evidence_fragment(text))
+
+    def test_structural_paradigms_and_clause_boundaries(self):
+        # These are held-out general forms, not additions to a review-word
+        # blacklist: regular inflection, irregular paradigms, and auxiliaries.
+        for text in (
+            "the court vacated the ruling in 2024",
+            "the statute prohibits discrimination in 2024",
+            "the court sought review in 2024",
+            "the judge wrote the opinion in 2024",
+            "the injunction was denied in 2023",
+            "the court has held the law valid",
+            "they would appeal",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(C._audit_evidence_fragment(text))
+        for text in (
+            "ruled in 2023", "the court is", "the court has",
+            "the court will", "the written 2023", "the broken 2023",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(C._audit_evidence_fragment(text))
 
     def test_full_date_only_source_quote_repeated_is_nonclean(self):
         reply = json.dumps({"violations": [{
@@ -911,6 +954,44 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
         self.assertFalse(C._audit_date_keys_overlap(
             C._audit_date_keys("2022"),
             C._audit_date_keys("2023 through today")))
+
+    def test_reversed_and_ambiguous_ranges_are_unknown_intervals(self):
+        reversed_keys = C._audit_date_keys("2025-2023")
+        self.assertEqual(
+            reversed_keys,
+            {((2025, None, None), (2023, None, None))})
+        self.assertNotEqual(reversed_keys, C._audit_date_keys("2023-2025"))
+        for left, right in (("2024", "2025-2023"), ("2025-2023", "2024"),
+                            ("2040", "2025-2023"), ("2025-2023", "2040")):
+            with self.subTest(left=left, right=right):
+                self.assertTrue(C._audit_date_keys_overlap(
+                    C._audit_date_keys(left), C._audit_date_keys(right)))
+        self.assertFalse(C._audit_date_keys_overlap(
+            C._audit_date_keys("2024"), C._audit_date_keys("2025-2027")))
+        self.assertFalse(C._audit_date_keys_overlap(
+            C._audit_date_keys("2025-2027"), C._audit_date_keys("2024")))
+        # Same-period mixed precision has no fabricated forward ordering.
+        ambiguous = C._audit_date_keys("2024-03-01 to 2024")
+        self.assertTrue(C._audit_date_keys_overlap(
+            ambiguous, C._audit_date_keys("2040")))
+
+    def test_reversed_range_restatement_dedup_is_deterministic(self):
+        quote = "The rule applied in 2024."
+        source = "Report 2025-2023: the rule applied."
+        entries = [
+            {"field": "summary", "quote": quote, "source_index": 0,
+             "source_quote": "2025-2023", "kind": "dateline_as_event_date"},
+            {"field": "summary", "quote": quote, "source_index": 0,
+             "source_quote": "2025-2023", "kind": "dateline_as_event_date"},
+        ]
+        invalid = []
+        vs = C._accept_chronology_audit(
+            entries, [source], quote, invalid_evidence=invalid)
+        self.assertEqual(invalid, [])
+        self.assertEqual(len(vs), 2)
+        self.assertNotIn("duplicate_of", vs[0])
+        self.assertEqual(vs[1]["duplicate_of"], 0)
+        self.assertTrue(all(v["advisory"] and not v["blocking"] for v in vs))
 
     def test_source_index_schema_and_indexed_verification(self):
         prose = "Transgender care: the rule applied in 2024."
@@ -1252,6 +1333,31 @@ class TestSweepAdvisoryVisibility(unittest.TestCase):
         self.assertFalse(rec_out["violations"][0]["blocking"])
         self.assertEqual(rec_out["violations"][0]["advisory_reason"],
                          "report_date_attribution")
+
+    def test_ambiguous_range_advisory_only_sweep_exit_zero_and_visible(self):
+        quote = "Transgender care: the rule applied in 2024."
+        rec = {"name": "Alpha", "iso3": "AAA",
+               "summary": "<p>" + quote + "</p>",
+               "sources": [_src("Transgender care: the rule applied 2025-2023; "
+                                "policy records reviewed in 2024.")]}
+        for kind in ("dateline_as_event_date", "dateline_only_unattributed"):
+            with self.subTest(kind=kind):
+                reply = json.dumps({"violations": [{
+                    "field": "summary", "quote": quote, "source_index": 0,
+                    "source_quote": "2025-2023", "kind": kind}]})
+                code, summary, saved = self._run_sweep(rec, reply)
+                self.assertEqual(code, 0)
+                self.assertEqual(summary["counts"]["advisory_only"], 1)
+                self.assertEqual(summary["n_advisory_findings"], 1)
+                self.assertEqual(summary["n_blocking_records"], 0)
+                violations = saved["audit"]["records"][0]["violations"]
+                self.assertEqual(len(violations), 1)
+                self.assertTrue(violations[0]["advisory"])
+                self.assertFalse(violations[0]["blocking"])
+                self.assertTrue(violations[0]["quote_verified"])
+                self.assertTrue(violations[0]["source_quote_verified"])
+                self.assertNotIn("advisory_date_mismatch",
+                                 violations[0].get("reasons", ()))
 
     def test_blocking_sweep_exit_nonzero(self):
         rec = {"name": "Alpha", "iso3": "AAA",
