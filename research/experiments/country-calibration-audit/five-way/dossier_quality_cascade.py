@@ -654,12 +654,17 @@ def derive_blind_source_summaries(rec, add_cost):
 # "last updated <date>"), so they are kept VISIBLE in the audit output as
 # advisory entries for later evidence adjudication but never block. The
 # prompt states the report-attribution and structured-"published" exceptions
-# explicitly and caps the reply (most material first) to reduce truncation.
+# explicitly, caps the reply (most material first), and bounds evidence excerpts
+# and the final JSON to reduce truncation. The adapter uses minimal reasoning
+# because reasoning tokens share the output ceiling (provider_models.py).
 # Paid calls happen ONLY when this function is explicitly invoked (regen lanes /
 # an explicit --audit sweep), never on import or in offline tests.
 _CHRONOLOGY_AUDIT_SYSTEM = (
     "You audit a trans-visitor travel-safety dossier for chronology grounding "
     "and attribution errors.")
+# Prompt and persistence bound for each model-emitted evidence excerpt.
+# Verification still uses the complete emitted strings before storage truncation.
+AUDIT_QUOTE_MAX_CHARS = 600
 _CHRONOLOGY_AUDIT_PROMPT = """Audit the DOSSIER against the SOURCE INVENTORY the writer saw.
 Report ONLY chronology / attribution violations: at most 8, most material
 first (factual-error kinds before advisory dateline-class kinds).
@@ -678,8 +683,11 @@ NOT violations:
 Rules:
 - Do not use outside world knowledge as support; only the SOURCE INVENTORY counts.
 - Report a violation only when you can quote the dossier VERBATIM in "quote" and, when a source bears on it, quote that source VERBATIM in "source_quote" with its 0-based "source_index" in the inventory below.
-- Return {"violations": []} when the dossier is clean. No prose, no fences.
-Return ONLY JSON: {"violations": [{"field": "summary|tangentialFactors|localsOnly|outOfScopeNotes", "quote": "<verbatim dossier sentence>", "source_index": <int or null>, "source_quote": "<verbatim source excerpt or empty>", "kind": "unsupported_date|date_contradicts_source|ordering_inverted|attribution_drift|dateline_as_event_date|dateline_only_unattributed"}]}"""
+- Use the shortest VERBATIM excerpts that prove each finding; each "quote" and "source_quote" is at most {audit_quote_max} characters. Do not repeat the source inventory or restate one finding; keep distinct findings separate.
+- Return {"violations": []} when the dossier is clean.
+- Emit the complete final JSON object ONCE within the output budget: no reasoning, explanations, notes, prose, or fences; never stop mid-object.
+Return ONLY JSON: {"violations": [{"field": "summary|tangentialFactors|localsOnly|outOfScopeNotes", "quote": "<verbatim dossier sentence>", "source_index": <int or null>, "source_quote": "<verbatim source excerpt or empty>", "kind": "unsupported_date|date_contradicts_source|ordering_inverted|attribution_drift|dateline_as_event_date|dateline_only_unattributed"}]}""".replace(
+    "{audit_quote_max}", str(AUDIT_QUOTE_MAX_CHARS))
 
 
 def _audit_norm(text):
@@ -856,9 +864,11 @@ def _accept_chronology_audit(entries, source_texts, prose_text,
         quote_verified = bool(nq) and nq in norm_prose
         blocking = bool(kind in AUDIT_BLOCKING_KINDS
                         and source_verified and quote_verified)
-        rec = {"field": field, "quote": quote.strip()[:600],
+        rec = {"field": field,
+               "quote": quote.strip()[:AUDIT_QUOTE_MAX_CHARS],
                "source_index": idx, "kind": kind,
-               "source_quote": sq.strip()[:600] if sq else "",
+               "source_quote": (sq.strip()[:AUDIT_QUOTE_MAX_CHARS]
+                                if sq else ""),
                "source_quote_verified": source_verified,
                "quote_verified": quote_verified,
                "blocking": blocking}
@@ -896,16 +906,17 @@ def chronology_audit_violations(out, rec, add_cost, info=None,
                                 parent_ctx=""):
     """CASCADE semantic chronology audit (cheap model, PAID).
 
-    One PM.call_chronology_audit ("mimo", bounded 12,000-token low-effort
-    adapter -- NOT the 24,000-token generation lane, whose truncation at the
-    cap produced CASCADE-8 malformed audits; 12,000 is above the 8,000-token
-    truncation observed in the CASCADE-9 early adjudication and well below
-    the generation lane) call over the record's visible prose and the
-    numbered source inventory (record kept sources plus, for ADM1, the
-    chronology_parent_context(parent) text appended as a further numbered
+    One PM.call_chronology_audit ("mimo", bounded 12,000-token
+    minimal-reasoning adapter -- NOT the 24,000-token generation lane) call
+    over the record's visible prose and the numbered source inventory
+    (record kept sources plus, for ADM1, the chronology_parent_context(parent)
+    text appended as a further numbered
     entry -- matching the deterministic gate/writer context as closely as
-    the audit inventory can). Returns accepted violation dicts (each with
-    `blocking`; dateline-class kinds are advisory and never block).
+    the audit inventory can). Both 8,000 and 12,000 low-effort ceilings were
+    observed exhausted, so minimal reasoning plus concise, output-bounded
+    final-JSON instructions address truncation without raising the hard
+    ceiling. Returns accepted violation dicts (each with `blocking`;
+    dateline-class kinds are advisory and never block).
     `add_cost(Decimal)` is called immediately after each provider call
     returns (before any parsing, same as the other paid lanes); every
     attempt's cost is accounted, including malformed replies. One bounded

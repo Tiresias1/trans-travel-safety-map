@@ -18,12 +18,17 @@ environment; no network, no credentials, no data writes):
      output_tokens at the adapter ceiling when no finish_reason is
      reported) are never accepted as clean -- even when parseable; one
      bounded retry and full cost accounting are preserved.
-  6. Bounded adapter settings (ceiling above the observed 8,000-token
-     truncation, well below the 24,000 generation lane) and concise bounded
-     prompt instructions (most-material-first cap, attribution exceptions),
-     with no real-unit names in the production prompt.
+  6. Bounded adapter settings (unchanged 12,000-token hard ceiling, well
+     below the 24,000 generation lane) with minimal reasoning because
+     reasoning tokens share max_tokens; concise bounded prompt instructions
+     (most-material-first cap, attribution exceptions, shortest verbatim
+     excerpts, complete final JSON only), with no real-unit names in the
+     production prompt.
   7. unsupported_date without a source_quote stays visible, unverified and
      non-blocking (a documented residual recall limitation), never clean.
+  8. Provider reasoning-token usage is surfaced for diagnosis, and the
+     600-character evidence-excerpt storage bound does not weaken verbatim
+     verification or blocking recall.
 Run: OPENROUTER_KEY=dummy python3 -m pytest test_cascade9_audit_refinement.py -q
 """
 from __future__ import annotations
@@ -67,13 +72,17 @@ def _out(summary="", **kw):
     return base
 
 
-def _stub(content, cost="0.001", finish_reason=None, output_tokens=1):
+def _stub(content, cost="0.001", finish_reason=None, output_tokens=1,
+          reasoning_tokens=None):
     choice = {"message": {"content": content}}
     if finish_reason is not None:
         choice["finish_reason"] = finish_reason
+    usage = {"cost_usd": cost, "input_tokens": 1,
+             "output_tokens": output_tokens}
+    if reasoning_tokens is not None:
+        usage["reasoning_tokens"] = reasoning_tokens
     return {"raw_response": json.dumps({"choices": [choice]}),
-            "usage": {"cost_usd": cost, "input_tokens": 1,
-                      "output_tokens": output_tokens}}
+            "usage": usage}
 
 
 class _AuditStub:
@@ -639,11 +648,12 @@ class TestTruncatedReplyRejected(unittest.TestCase):
 
 class TestBoundedAdapterAndPrompt(unittest.TestCase):
     def test_audit_ceiling_bounds(self):
-        # above the observed 8,000-token truncation, well below the 24,000
-        # generation lane
+        # Both 8,000 and 12,000 low-effort ceilings were observed exhausted;
+        # retain the hard bound rather than raising output-ceiling spend.
         self.assertGreater(PM.AUDIT_MAX_TOKENS, 8000)
         self.assertLess(PM.AUDIT_MAX_TOKENS, PM.CASCADE_MAX_TOKENS)
         self.assertLessEqual(PM.AUDIT_MAX_TOKENS, 16000)
+        self.assertEqual(PM.AUDIT_MAX_TOKENS, 12000)
 
     def test_adapter_passes_bounded_settings(self):
         captured = {}
@@ -658,8 +668,77 @@ class TestBoundedAdapterAndPrompt(unittest.TestCase):
         finally:
             PM._call = orig
         self.assertEqual(captured["max_tokens"], PM.AUDIT_MAX_TOKENS)
-        self.assertEqual(captured["effort"], "low")
+        self.assertEqual(captured["effort"], PM.AUDIT_REASONING_EFFORT)
+        self.assertEqual(captured["effort"], "minimal")
         self.assertEqual(captured["model"], PM.SINGLE_MODELS["mimo"])
+
+    def test_adapter_surfaces_reasoning_tokens_without_network(self):
+        payload = {
+            "choices": [{"message": {"content": '{"violations": []}'},
+                         "finish_reason": "stop"}],
+            "usage": {"cost": 0.001, "prompt_tokens": 123,
+                      "completion_tokens": 456,
+                      "completion_tokens_details": {"reasoning_tokens": 317}},
+        }
+        captured = {}
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return json.dumps(payload).encode("utf-8")
+
+        def fake_urlopen(req, timeout):
+            captured["request"] = json.loads(req.data.decode("utf-8"))
+            captured["timeout"] = timeout
+            return Response()
+
+        with mock.patch.object(PM, "_api_key", return_value="dummy"), \
+                mock.patch.object(PM.urllib.request, "urlopen",
+                                  side_effect=fake_urlopen):
+            res = PM.call_chronology_audit("mimo", "sys", "user")
+        self.assertEqual(res["usage"]["input_tokens"], 123)
+        self.assertEqual(res["usage"]["output_tokens"], 456)
+        self.assertEqual(res["usage"]["reasoning_tokens"], 317)
+        self.assertEqual(res["usage"]["cost_usd"], "0.001")
+        self.assertEqual(captured["request"]["max_tokens"], PM.AUDIT_MAX_TOKENS)
+        self.assertEqual(captured["request"]["reasoning"], {"effort": "minimal"})
+        self.assertEqual(captured["timeout"], PM.TIMEOUT_S)
+
+    def test_reasoning_tokens_surface_in_audit_metadata(self):
+        reply = _stub(json.dumps({"violations": []}), finish_reason="stop",
+                      output_tokens=50, reasoning_tokens=17)
+        vs, info, costs, pv = _run_audit(
+            _out(), _rec(_src("Transgender care: a rule applies.")), [reply])
+        self.assertEqual(vs, [])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(info["usage"]["reasoning_tokens"], 17)
+        self.assertEqual(costs, [Decimal("0.001")])
+
+    def test_quote_storage_bound_preserves_verification(self):
+        quote = ("A judge denied a preliminary injunction on 29 August 2023, "
+                 "so the statute took effect on schedule. "
+                 + "Dossier context " * 60).strip()
+        source_quote = ("the Act took effect 28 August 2023 "
+                        + "Source context " * 60).strip()
+        self.assertGreater(len(quote), C.AUDIT_QUOTE_MAX_CHARS)
+        self.assertGreater(len(source_quote), C.AUDIT_QUOTE_MAX_CHARS)
+        vs = C._accept_chronology_audit(
+            [{"field": "summary", "quote": quote, "source_index": 0,
+              "source_quote": source_quote, "kind": "ordering_inverted"}],
+            ["Before " + source_quote + " after"],
+            "Before " + quote + " after")
+        self.assertEqual(len(vs), 1)
+        v = vs[0]
+        self.assertTrue(v["quote_verified"])
+        self.assertTrue(v["source_quote_verified"])
+        self.assertTrue(v["blocking"])
+        self.assertEqual(len(v["quote"]), C.AUDIT_QUOTE_MAX_CHARS)
+        self.assertEqual(len(v["source_quote"]), C.AUDIT_QUOTE_MAX_CHARS)
 
     def test_prompt_bounded_and_general(self):
         p = C._CHRONOLOGY_AUDIT_PROMPT
@@ -668,6 +747,12 @@ class TestBoundedAdapterAndPrompt(unittest.TestCase):
         self.assertIn("report-date attribution", p)  # NOT-a-violation clause
         self.assertIn("published", p)          # structured-published exception
         self.assertIn("dateline_only_unattributed", p)  # advisory kind visible
+        self.assertIn(f"at most {C.AUDIT_QUOTE_MAX_CHARS} characters", p)
+        self.assertIn("complete final JSON object ONCE", p)
+        self.assertIn("no reasoning", p)
+        self.assertIn("Do not repeat the source inventory", p)
+        self.assertIn("keep distinct findings separate", p)
+        self.assertNotIn("{audit_quote_max}", p)
         for kind in ("unsupported_date", "date_contradicts_source",
                      "ordering_inverted", "attribution_drift",
                      "dateline_as_event_date"):

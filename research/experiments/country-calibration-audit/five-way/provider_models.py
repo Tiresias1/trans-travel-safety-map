@@ -45,22 +45,25 @@ def has_credential() -> bool:
 # CASCADE-9 bounded semantic-audit adapter: a tiny JSON verdict does not
 # need the 24,000-token generation lane (three CASCADE-8 audits truncated
 # at exactly 24,000 output tokens and were recorded malformed). The audit
-# lane first used 8,000 max tokens at low effort, but the CASCADE-9 early
-# adjudication observed provider truncation at exactly 8,000 output tokens
-# (both attempts of one record), so the ceiling is raised to 12,000 --
-# above the observed truncation point, still well below the 24,000
-# generation lane. Callers add one bounded retry on malformed/empty/
+# lane exhausted both an 8,000-token low-effort ceiling (early adjudication)
+# and a 12,000-token low-effort ceiling (refined positive control), so raising
+# the ceiling alone is not a reliability fix. Reasoning tokens count toward
+# max_tokens; this lane therefore uses minimal reasoning and a concise,
+# output-bounded final-JSON prompt while retaining 12,000 as a hard ceiling,
+# explicitly below the 24,000 generation lane and without raising the
+# output-ceiling spend bound. Callers add one bounded retry on malformed/empty/
 # truncated replies and fail closed on a required audit; a reply whose raw
 # finish_reason is "length" (or whose output_tokens reach this ceiling
 # with no finish_reason reported) is treated as truncated, never accepted
 # as clean.
 AUDIT_MAX_TOKENS = 12000
+AUDIT_REASONING_EFFORT = "minimal"
 
 
 def call_chronology_audit(model_key: str, system_text: str, user_text: str) -> dict:
     """Bounded modest-token adapter for the semantic chronology audit."""
     return _call(SINGLE_MODELS[model_key], system_text, user_text,
-                 max_tokens=AUDIT_MAX_TOKENS, effort="low")
+                 max_tokens=AUDIT_MAX_TOKENS, effort=AUDIT_REASONING_EFFORT)
 
 
 # Alias kept discoverable for audit callers/tests.
@@ -104,6 +107,13 @@ def _call(model: str, system_text: str, user_text: str,
         v = usage.get(src)
         if isinstance(v, int):
             out["usage"][dst] = v
+    # Reasoning consumption explains ceiling exhaustion even when the visible
+    # JSON is short; retain it as diagnostic metadata, not as an acceptance
+    # signal. OpenRouter nests it under completion_tokens_details.
+    details = usage.get("completion_tokens_details")
+    if isinstance(details, dict) and isinstance(
+            details.get("reasoning_tokens"), int):
+        out["usage"]["reasoning_tokens"] = details["reasoning_tokens"]
     return out
 
 
