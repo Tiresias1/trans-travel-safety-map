@@ -338,16 +338,20 @@ class TestCascadeChronology(unittest.TestCase):
         self.assertEqual(costs, [Decimal("0.001")])
         self.assertEqual(info["status"], "ok")
         self.assertEqual(info["n_blocking"], 1)
-        # Low-confidence explicit empty-source residual never blocks. Missing,
-        # null, or mistyped source_quote is now schema-invalid instead.
+        # Low-confidence explicit empty-source residual never blocks. Use the
+        # existing complete verbatim clause so this tests the residual, not a
+        # placeholder fragment. Missing/null/mistyped source_quote is invalid.
         low_reply = json.dumps({"violations": [{
-            "field": "summary", "quote": "some sentence",
-            "source_quote": "", "kind": "unsupported_date"}]})
+            "field": "summary", "quote": quote,
+            "source_index": None, "source_quote": "",
+            "kind": "unsupported_date"}]})
         costs2, info2 = [], {}
         with _ProviderStub([_stub_reply(low_reply)]):
             vs2 = C.chronology_audit_violations(
                 out, rec, costs2.append, info2)
         self.assertEqual(len(vs2), 1)
+        self.assertTrue(vs2[0]["quote_verified"])
+        self.assertFalse(vs2[0]["source_quote_verified"])
         self.assertFalse(vs2[0]["blocking"])
         self.assertEqual(info2["n_blocking"], 0)
 

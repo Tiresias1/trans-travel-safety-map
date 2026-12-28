@@ -633,6 +633,12 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
             "August 2023-present", "Example de Ville",
             "Example van Ville", "tuesday 29 August 2023", "via 2023",
             "2023 onwards", "2023 onward", "2023 is", "2023 was",
+            "2023 through today", "2023 to date", "2023 until now",
+            "2023 up to now", "2023 and later", "2023-present day",
+            "alice de ville", "alice smith", "alice 2023",
+            "some sentence", "the alice de ville", "they", "it is",
+            "de van", "is was", "they they they", "de van der den",
+            "is was were been", "alice jones", "the report",
         )
         for fragment in fragments:
             with self.subTest(fragment=fragment):
@@ -640,7 +646,9 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
         sufficient = (
             "the rule applied in 2023", "effective 3 March 2020",
             "Effective 3 March 2020", "the Act took effect 28 August 2023",
-            "court ruled",
+            "court ruled", "alice smith ruled in 2023",
+            "the rule remains in 2023", "he ruled", "they report",
+            "the policy continues in 2023",
         )
         for text in sufficient:
             with self.subTest(text=text):
@@ -760,6 +768,9 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
             ("whitespace", True, " \t", "source_quote_fragment"),
             ("null", True, None, "source_quote_schema"),
             ("numeric", True, 2023, "source_quote_schema"),
+            ("tag-only", True, "<b></b>", "source_quote_fragment"),
+            ("entity-only", True, "&nbsp;", "source_quote_fragment"),
+            ("normalized-empty", True, "<i> \t </i>", "source_quote_fragment"),
             ("short", True, "2023", "source_quote_fragment"),
         )
         kinds = ("date_contradicts_source", "ordering_inverted",
@@ -843,6 +854,111 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
         self.assertEqual(invalid, [])
         self.assertTrue(vs[0]["advisory"])
         self.assertFalse(vs[0]["blocking"])
+
+    def test_mixed_precision_ranges_and_2040_for_both_advisories(self):
+        for kind in ("dateline_as_event_date", "dateline_only_unattributed"):
+            with self.subTest(kind=kind, case="mixed-dates-overlap"):
+                entry = {"field": "summary",
+                         "quote": "The rule applied in 2024.",
+                         "source_index": 0,
+                         "source_quote": ("The rule applied in 2024; "
+                                          "reported on 3 March 2025."),
+                         "kind": kind}
+                vs, invalid = self._accept(
+                    [entry],
+                    "Report: The rule applied in 2024; reported on 3 March 2025.",
+                    "The rule applied in 2024.")
+                self.assertEqual(invalid, [])
+                self.assertTrue(vs[0]["advisory"])
+                self.assertFalse(vs[0]["blocking"])
+            with self.subTest(kind=kind, case="range-intersection"):
+                entry = {"field": "summary",
+                         "quote": "The rule applied in 2024.",
+                         "source_index": 0, "source_quote": "2023-2025",
+                         "kind": kind}
+                vs, invalid = self._accept(
+                    [entry], "Report 2023-2025: the rule applied.",
+                    "The rule applied in 2024.")
+                self.assertEqual(invalid, [])
+                self.assertTrue(vs[0]["advisory"])
+            with self.subTest(kind=kind, case="year-2040-disjoint"):
+                entry = {"field": "summary",
+                         "quote": "The rule applied in 2024.",
+                         "source_index": 0, "source_quote": "2040",
+                         "kind": kind}
+                vs, invalid = self._accept(
+                    [entry], "Report 2040: policy records reviewed in 2024.",
+                    "The rule applied in 2024.")
+                self.assertEqual(invalid[0]["reasons"],
+                                 ["advisory_date_mismatch"])
+                self.assertFalse(vs[0]["blocking"])
+
+    def test_date_overlap_preserves_full_disjoint_and_open_range_semantics(self):
+        self.assertEqual(C._audit_date_keys("2040"), {(2040, None, None)})
+        self.assertEqual(C._audit_date_keys("1234"), set())
+        self.assertEqual(C._audit_date_keys("1799"), set())
+        self.assertEqual(C._audit_date_keys("1800"), {(1800, None, None)})
+        self.assertEqual(C._audit_date_keys("2199"), {(2199, None, None)})
+        self.assertEqual(C._audit_date_keys("2200"), set())
+        self.assertFalse(C._audit_date_keys_overlap(
+            C._audit_date_keys("3 March 2025"),
+            C._audit_date_keys("4 March 2025")))
+        self.assertTrue(C._audit_date_keys_overlap(
+            C._audit_date_keys("2024"), C._audit_date_keys("2023-2025")))
+        self.assertTrue(C._audit_date_keys_overlap(
+            C._audit_date_keys("2024"),
+            C._audit_date_keys("2023 through today")))
+        self.assertFalse(C._audit_date_keys_overlap(
+            C._audit_date_keys("2022"),
+            C._audit_date_keys("2023 through today")))
+
+    def test_source_index_schema_and_indexed_verification(self):
+        prose = "Transgender care: the rule applied in 2024."
+        desired = "Transgender care: the rule applied in 2023."
+        other = "Unrelated report."
+        base = {"field": "summary", "quote": prose,
+                "source_quote": "the rule applied in 2023",
+                "kind": "date_contradicts_source"}
+
+        def call(entry, sources):
+            invalid = []
+            vs = C._accept_chronology_audit(
+                [entry], sources, prose, invalid_evidence=invalid)
+            return vs[0], invalid
+
+        for index in (0, 1):
+            with self.subTest(case="valid-index", index=index):
+                sources = [desired, other] if index == 0 else [other, desired]
+                verified, invalid = call(dict(base, source_index=index), sources)
+                self.assertEqual(invalid, [])
+                self.assertTrue(verified["source_quote_verified"])
+                self.assertTrue(verified["blocking"])
+        with self.subTest(case="wrong-index-no-any-source-fallback"):
+            verified, invalid = call(dict(base, source_index=0), [other, desired])
+            self.assertEqual(invalid, [])
+            self.assertFalse(verified["source_quote_verified"])
+            self.assertFalse(verified["blocking"])
+        bad_values = (None, True, 0.9, "1", {}, [])
+        for value in bad_values:
+            with self.subTest(case="bad-index-type", value=repr(value)):
+                _verified, invalid = call(
+                    dict(base, source_index=value), [other, desired])
+                self.assertEqual(invalid[0]["reasons"], ["source_index_schema"])
+        with self.subTest(case="missing-index"):
+            _verified, invalid = call(dict(base), [other, desired])
+            self.assertEqual(invalid[0]["reasons"], ["source_index_schema"])
+        for value in (-1, 2, 99):
+            with self.subTest(case="out-of-range", value=value):
+                _verified, invalid = call(
+                    dict(base, source_index=value), [other, desired])
+                self.assertEqual(invalid[0]["reasons"], ["source_index_range"])
+        with self.subTest(case="unsupported-null-empty-residual"):
+            residual = dict(base, kind="unsupported_date", source_index=None,
+                            source_quote="")
+            verified, invalid = call(residual, [other, desired])
+            self.assertEqual(invalid, [])
+            self.assertFalse(verified["source_quote_verified"])
+            self.assertFalse(verified["blocking"])
 
     def test_unknown_kind_and_malformed_schema_invalidate(self):
         source = "Transgender care: the rule applied in 2023."

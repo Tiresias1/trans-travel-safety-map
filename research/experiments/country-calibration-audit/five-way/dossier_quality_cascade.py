@@ -716,9 +716,10 @@ _AUDIT_FIELDS = frozenset({
     "summary", "tangentialFactors", "localsOnly", "outOfScopeNotes"})
 
 # General date/name/auxiliary categories removed by the structural evidence
-# screen. This is not a list of review fixtures or real-unit names.
+# screen. These are linguistic categories, not review fixtures or real units.
 _AUDIT_EVIDENCE_STOPWORDS = frozenset({
-    "present", "onward", "onwards", "ongoing", "current", "via",
+    "present", "day", "today", "now", "date", "later", "onward",
+    "onwards", "ongoing", "current", "via", "up",
     "monday", "tuesday", "wednesday", "thursday", "friday",
     "saturday", "sunday", "mon", "tue", "tues", "wed", "thu",
     "thur", "thurs", "fri", "sat", "sun",
@@ -728,12 +729,66 @@ _AUDIT_EVIDENCE_STOPWORDS = frozenset({
     "am", "is", "are", "was", "were", "be", "been", "being",
     "have", "has", "had", "having", "does", "did", "done",
     "will", "would", "can", "could", "shall", "should", "may",
-    "might", "must",
+    "might", "must", "ought", "need", "needs",
 })
+
+# General event morphology distinguishes event/actor clauses from
+# lowercase or particle-bearing name-only remnants. Determiners, pronouns,
+# particles, and auxiliaries are context only: none is sufficient by itself.
+# This remains a conservative structural heuristic, not a POS parser.
+_AUDIT_EVENT_WORDS = frozenset({
+    "apply", "applies", "effect", "effective", "take", "takes", "took",
+    "taken", "rule", "rules", "remain", "remains", "become", "becomes",
+    "became", "deny", "denies", "allow", "allows", "hold", "holds",
+    "make", "makes", "report", "reports", "state", "states", "say",
+    "says", "decide", "decides", "order", "orders", "appeal", "appeals",
+    "affirm", "affirms", "reverse", "reverses", "grant", "grants",
+    "refuse", "refuses", "start", "starts", "begin", "begins", "end",
+    "ends", "pass", "passes", "publish", "publishes", "update",
+    "updates", "meet", "meets", "met", "convene", "convenes", "go",
+    "goes", "went", "gone", "continue", "seem", "appear", "change",
+    "occur", "happen", "follow",
+})
+# Actor pronouns can supply the subject of a one-word predicate ("he ruled"),
+# but cannot supply the predicate itself ("he", "they" remain fragments).
+_AUDIT_ACTOR_WORDS = frozenset({
+    "i", "you", "he", "she", "it", "we", "they", "who", "someone",
+    "anyone", "everyone",
+})
+
+# Audit-local calendar recognition is deliberately independent of the
+# deterministic gate's advisory year cutoff. Keep its 1800 historical lower
+# bound, but recognize clear future contradictions such as 2040 through 2199;
+# arbitrary four-digit identifiers outside that calendar range are not years.
+_AUDIT_YEAR_MIN = 1800
+_AUDIT_YEAR_MAX = 2199
+_AUDIT_YEAR_RE = re.compile(r"(?<!\d)(\d{4})(?!\d)")
+_AUDIT_DECADE_RE = re.compile(r"(?<!\d)(\d{4})'?s\b", re.I)
 
 # Month-name + year (no day), for month-precision date keys in audit quotes.
 _AUDIT_MONTH_YEAR_RE = re.compile(
     r"\b(" + CR._MON_RE + r")\.?,?\s+(\d{4})(?!\d)", re.I)
+_AUDIT_FULL_DATE_PATTERNS = (
+    CR._DATE_DMY, CR._DATE_MDY, CR._DATE_ISO, CR._DATE_NUM,
+    CR._URL_YMD, CR._URL_YMONTHD, CR._URL_YYYYMMDD,
+)
+_AUDIT_RANGE_DATE_PATTERNS = (
+    CR._DATE_DMY, CR._DATE_MDY, CR._DATE_ISO, CR._DATE_NUM,
+)
+_AUDIT_DATE_TOKEN = "(?:" + "|".join(
+    ["(?:" + p.pattern + ")" for p in _AUDIT_RANGE_DATE_PATTERNS]
+    + ["(?:" + CR._MON_RE + r")\.?,?\s+\d{4}", r"(?<!\d)\d{4}(?!\d)"]
+) + ")"
+_AUDIT_OPEN_RANGE_RE = re.compile(
+    r"(?P<start>" + _AUDIT_DATE_TOKEN + r")"
+    r"(?:\s*(?:up\s+to|to|through|until|and|-)\s*|\s+)"
+    r"(?P<end>today|now|date|present(?:[ -]day)?|onwards?|later)\b",
+    re.I)
+_AUDIT_CLOSED_RANGE_RE = re.compile(
+    r"(?P<start>" + _AUDIT_DATE_TOKEN + r")"
+    r"\s*(?:to|through|until|and|-)\s*"
+    r"(?P<end>" + _AUDIT_DATE_TOKEN + r")",
+    re.I)
 # Explicit report-date attribution phrasing in a dossier sentence.
 _AUDIT_ATTRIBUTION_RE = re.compile(
     r"\b(as of|reported (?:on|in)|last updated?|according to|"
@@ -741,31 +796,52 @@ _AUDIT_ATTRIBUTION_RE = re.compile(
     re.I)
 
 
-def _audit_evidence_fragment(text):
-    """Return True for clear date-only, name-only, or context-free fragments.
+def _audit_event_like(word):
+    """Whether a word has general event/verb morphology or usage."""
+    w = word.lower()
+    if w in _AUDIT_EVENT_WORDS:
+        return True
+    if len(w) > 4 and w.endswith(("ed", "ing")):
+        return True
+    if len(w) > 5 and w.endswith("en"):
+        return True
+    # Regular third-person/plural inflection is accepted only when its base
+    # is a known event predicate; an arbitrary name ending in "s" is not enough.
+    if len(w) > 4 and w.endswith("es") and w[:-2] in _AUDIT_EVENT_WORDS:
+        return True
+    return bool(len(w) > 4 and w.endswith("s") and not w.endswith("ss")
+                and w[:-1] in _AUDIT_EVENT_WORDS)
 
-    This is a structural screen, not a full grammar parser. Recognized date,
-    range, weekday, name-particle, and auxiliary-only context is removed before
-    looking for event content. A single sentence-initial content word accompanying
-    a removed date is accepted as an elliptical event/date clause (for example,
-    "Effective 3 March 2020"), while multiword all-title-case remnants remain
-    name-only fragments. The residual ambiguity is intentional: a lone
-    capitalized name plus a date is indistinguishable from that elliptical clause
-    without a grammatical parser. Longer nonverbatim accusations are not
-    reclassified by this helper; verbatim verification still decides those entries.
+
+def _audit_evidence_fragment(text):
+    """Return True for normalized-empty or structurally inadequate evidence.
+
+    Date/range/weekday/name-particle/auxiliary context is removed before the
+    remaining words are screened for event/actor clause structure. This catches
+    lowercase name-only phrases as well as title-case ones; capitalization alone
+    is never sufficient. Ordinary sentence-initial elliptical clauses such as
+    "Effective 3 March 2020" and genuine event/actor clauses remain acceptable.
+
+    This is not a full grammar parser. Event morphology can be ambiguous for
+    unusual names or noun/verb homographs; those residual ambiguities are
+    documented rather than resolved with real-unit names or review-string
+    blacklists. A determiner, pronoun, particle, or auxiliary never proves an
+    event/actor predicate on its own.
     """
     t = CR._chrono_norm_text(html.unescape(str(text or "")))
     t = re.sub(r"<[^>]+>", " ", t).strip()
     if not t:
-        return False
+        return True
     remainder = t
     date_removed = False
+    for pattern in (_AUDIT_OPEN_RANGE_RE, _AUDIT_CLOSED_RANGE_RE):
+        remainder, count = pattern.subn(" ", remainder)
+        date_removed = date_removed or bool(count)
     date_patterns = (
-        CR._DATE_DMY, CR._DATE_MDY, CR._DATE_ISO, CR._DATE_NUM,
-        CR._URL_YMD, CR._URL_YMONTHD, CR._URL_YYYYMMDD,
+        *_AUDIT_FULL_DATE_PATTERNS,
         CR._FRAG_DMY, CR._FRAG_MDY, CR._RANGE_MDY, CR._RANGE_DMY,
         CR._REL_NEXT, CR._REL_PREV, CR._CHRISTMAS, CR._NEW_YEARS,
-        CR._ORDINAL_DAY, CR._YEAR_TOKEN, CR._DECADE_RE,
+        CR._ORDINAL_DAY, _AUDIT_YEAR_RE, _AUDIT_DECADE_RE,
         _AUDIT_MONTH_YEAR_RE,
     )
     for pattern in date_patterns:
@@ -779,61 +855,166 @@ def _audit_evidence_fragment(text):
     content = [w for w in words if w.lower() not in stopwords]
     if not content:
         return True
-    if len(content) == 1 and date_removed:
-        return False
-    # Outside that sentence-initial elliptical case, capitalization is used
-    # only for multiword/name-only remnants, not as a blanket clause veto.
-    return all(w[:1].isupper() for w in content)
+    if len(content) == 1:
+        # A lone word needs date context or an actor subject as well as an
+        # event-like predicate. Thus "Effective 3 March 2020" and "he ruled"
+        # pass, while "Alice 2023", "the report", and "they" do not.
+        if not _audit_event_like(content[0]):
+            return True
+        if date_removed:
+            return False
+        return not any(w.lower() in _AUDIT_ACTOR_WORDS for w in words)
+    # Multiword title-case remnants are name-only even if one component has
+    # ambiguous event morphology. Other remnants need an actual event-like
+    # predicate; determiners/pronouns/particles cannot supply that predicate.
+    if all(w[:1].isupper() for w in content):
+        return True
+    return not any(_audit_event_like(w) for w in content)
+
+
+def _audit_year_sensible(year):
+    return _AUDIT_YEAR_MIN <= int(year) <= _AUDIT_YEAR_MAX
+
+
+def _audit_date_start_bound(key):
+    y, mo, day = key
+    return (int(y), int(mo or 1), int(day or 1))
+
+
+def _audit_date_end_bound(key):
+    # Day 31 is a conservative upper bound for month/year precision; exact
+    # full-date keys retain their actual validated day.
+    y, mo, day = key
+    return (int(y), int(mo or 12), int(day or 31))
+
+
+def _audit_date_point(text):
+    """Parse one range endpoint at its stated full/month/year precision."""
+    full = {k for k in CR._chrono_full_dates(text)
+            if _audit_year_sensible(k[0])}
+    if full:
+        return sorted(full, key=repr)[0]
+    m = _AUDIT_MONTH_YEAR_RE.search(text)
+    if m:
+        year = int(m.group(2))
+        month = CR._chrono_month(m.group(1))
+        if month and _audit_year_sensible(year):
+            return (year, month, None)
+    m = _AUDIT_YEAR_RE.search(text)
+    if m and _audit_year_sensible(m.group(1)):
+        return (int(m.group(1)), None, None)
+    return None
+
+
+def _audit_span_covered(span, outer_spans):
+    return any(span[0] >= outer[0] and span[1] <= outer[1]
+               for outer in outer_spans)
 
 
 def _audit_date_keys(text):
-    """Normalized date keys mentioned in an audit quote: full dates as
-    (y, m, d) tuples; when no full date exists, month-precision keys
-    (y, m, None), then year-precision keys (y, None, None). Used ONLY for
-    deterministic duplicate/restatement detection and advisory consistency --
-    never to weaken quote verification.
+    """Return all independent date mentions with precision/range semantics.
+
+    Point keys are (y, m, d), with None for coarser precision. Closed ranges
+    are ((start_key), (end_key)); open ranges have a None end. Spans already
+    consumed by a fuller date or range are not duplicated as coarser keys, but
+    independent month/year dates remain present even when a full date also
+    occurs in the same quote. Used only for dedup and advisory consistency.
     """
     t = CR._chrono_norm_text(str(text or ""))
-    full = CR._chrono_full_dates(t)
-    if full:
-        return set(full)
     keys = set()
+    occupied = []
+    for m in _AUDIT_OPEN_RANGE_RE.finditer(t):
+        start = _audit_date_point(m.group("start"))
+        if start is not None:
+            keys.add((start, None))
+            occupied.append(m.span())
+    for m in _AUDIT_CLOSED_RANGE_RE.finditer(t):
+        start = _audit_date_point(m.group("start"))
+        end = _audit_date_point(m.group("end"))
+        if start is not None and end is not None:
+            if _audit_date_end_bound(end) < _audit_date_start_bound(start):
+                end = None  # reversed/ambiguous ranges must not false-reject
+            keys.add((start, end))
+            occupied.append(m.span())
+    for pattern in _AUDIT_FULL_DATE_PATTERNS:
+        for m in pattern.finditer(t):
+            if _audit_span_covered(m.span(), occupied):
+                continue
+            full = {k for k in CR._chrono_full_dates(m.group(0))
+                    if _audit_year_sensible(k[0])}
+            if full:
+                keys.update(full)
+                occupied.append(m.span())
     for m in _AUDIT_MONTH_YEAR_RE.finditer(t):
-        mo = CR._chrono_month(m.group(1))
-        if mo:
-            keys.add((int(m.group(2)), mo, None))
-    if keys:
-        return keys
-    return {(y, None, None) for y in CR._chrono_years(t)}
+        if _audit_span_covered(m.span(), occupied):
+            continue
+        year = int(m.group(2))
+        month = CR._chrono_month(m.group(1))
+        if month and _audit_year_sensible(year):
+            keys.add((year, month, None))
+            occupied.append(m.span())
+    for m in _AUDIT_YEAR_RE.finditer(t):
+        if _audit_span_covered(m.span(), occupied):
+            continue
+        year = int(m.group(1))
+        if _audit_year_sensible(year):
+            keys.add((year, None, None))
+    return keys
+
+
+def _audit_date_key_interval(key):
+    if isinstance(key[0], tuple):
+        start, end = key
+        return (_audit_date_start_bound(start),
+                None if end is None else _audit_date_end_bound(end))
+    return _audit_date_start_bound(key), _audit_date_end_bound(key)
 
 
 def _audit_date_keys_overlap(left, right):
-    """True when normalized keys overlap at their stated precisions."""
-    for y, mo, day in left:
-        for py, pmo, pday in right:
-            if y != py:
-                continue
-            if mo is None or pmo is None:
+    """True for equal, precision-overlapping, or range-intersecting keys.
+
+    Open ranges extend conservatively forward; only evidence entirely before
+    their start is clearly disjoint. Thus ambiguous/open evidence does not
+    cause a false advisory rejection.
+    """
+    for lkey in left:
+        lstart, lend = _audit_date_key_interval(lkey)
+        for rkey in right:
+            rstart, rend = _audit_date_key_interval(rkey)
+            if lend is None and rend is None:
                 return True
-            if mo != pmo:
-                continue
-            if day is None or pday is None or day == pday:
+            if lend is None:
+                if rend is not None and rend < lstart:
+                    continue
+                return True
+            if rend is None:
+                if lend < rstart:
+                    continue
+                return True
+            if lstart <= rend and rstart <= lend:
                 return True
     return False
 
 
 def _audit_dates_covered_by(keys, published_keys):
-    """True when every date key in `keys` is matched by a structured
-    `published` date key at equal or finer precision (a (y, m, None) quote
-    key matches any (y, m, d) published key for the same month)."""
+    """True when every point key is covered at equal/finer precision.
+
+    Ranges are not annotated as matching a single structured publication date.
+    """
     if not keys:
         return False
     for k in keys:
+        if isinstance(k[0], tuple):
+            return False
         y, mo, d = k
-        if d is None:
-            if not any(py == y and pm == mo for py, pm, _pd in published_keys):
+        if d is not None:
+            if k not in published_keys:
                 return False
-        elif k not in published_keys:
+        elif mo is not None:
+            if not any(py == y and pm == mo
+                       for py, pm, _pd in published_keys):
+                return False
+        elif not any(py == y for py, _pm, _pd in published_keys):
             return False
     return True
 
@@ -899,11 +1080,17 @@ def _accept_chronology_audit(entries, source_texts, prose_text,
     Unknown kinds and malformed entry/field/quote/kind schema invalidate the
     attempt rather than becoming nonblocking bypasses.
 
-    Source-required factual kinds need a present, string, non-whitespace
-    source_quote. The sole empty-source residual is an EXPLICIT empty string on
-    unsupported_date: it remains visible, unverified, and nonblocking when its
-    dossier evidence is adequate. Missing, null, numeric, mistyped, and
-    whitespace-only source evidence do not qualify for that residual.
+    Source-required factual kinds need a present string source_quote that
+    normalizes to nonempty adequate evidence. The sole empty-source residual is
+    an EXPLICIT literal empty string on unsupported_date: it remains visible,
+    unverified, and nonblocking when its dossier evidence is adequate. Missing,
+    null, numeric, mistyped, whitespace-only, tag-only, and otherwise
+    normalized-empty source evidence do not qualify for that residual.
+
+    source_index must be a JSON integer (booleans/floats/containers/strings are
+    invalid) and in range. Null is accepted only for the unsupported-date
+    literal-empty residual. Verification uses only that indexed source; wrong
+    attribution cannot be promoted by coercion or an any-source fallback.
 
     Factual dossier/source fragment failures invalidate the attempt
     independently of quote_verbatim. Long, structurally adequate but nonverbatim
@@ -952,45 +1139,46 @@ def _accept_chronology_audit(entries, source_texts, prose_text,
             invalid_reasons.append("dossier_quote_schema")
             note_invalid(field, kind, invalid_reasons)
             continue
-        try:
-            idx = int(e.get("source_index")) if e.get("source_index") is not None else None
-        except (TypeError, ValueError):
-            idx = None
         source_present = "source_quote" in e
         raw_sq = e.get("source_quote")
         sq = raw_sq if isinstance(raw_sq, str) else ""
+        unsupported_empty_residual = bool(
+            kind == "unsupported_date" and source_present and raw_sq == "")
+        raw_idx = e.get("source_index")
+        idx = raw_idx if type(raw_idx) is int else None  # JSON int, not bool
+        if "source_index" not in e:
+            invalid_reasons.append("source_index_schema")
+        elif type(raw_idx) is int:
+            if not 0 <= raw_idx < len(norm_sources):
+                invalid_reasons.append("source_index_range")
+        elif raw_idx is None and unsupported_empty_residual:
+            idx = None  # the documented unsupported-date null/empty residual
+        else:
+            invalid_reasons.append("source_index_schema")
         nq, nsq = _audit_norm(quote), _audit_norm(sq)
         factual = kind in AUDIT_BLOCKING_KINDS
         quote_fragment = bool(factual and (
             len(nq) < AUDIT_EVIDENCE_MIN_CHARS
             or _audit_evidence_fragment(quote)))
-        source_fragment = bool(factual and nsq and (
-            len(nsq) < AUDIT_EVIDENCE_MIN_CHARS
-            or _audit_evidence_fragment(sq)))
+        source_fragment = bool(
+            factual and isinstance(raw_sq, str)
+            and not unsupported_empty_residual
+            and (not nsq or len(nsq) < AUDIT_EVIDENCE_MIN_CHARS
+                 or _audit_evidence_fragment(sq)))
         if quote_fragment:
             invalid_reasons.append("dossier_quote_fragment")
         if source_fragment:
             invalid_reasons.append("source_quote_fragment")
-        if factual and kind in AUDIT_SOURCE_REQUIRED_KINDS:
-            if not source_present or not isinstance(raw_sq, str):
-                invalid_reasons.append("source_quote_schema")
-            elif not raw_sq.strip() and not source_fragment:
-                invalid_reasons.append("source_quote_fragment")
-        elif kind == "unsupported_date":
-            if not source_present or not isinstance(raw_sq, str):
-                invalid_reasons.append("source_quote_schema")
-            elif raw_sq and not raw_sq.strip():
-                invalid_reasons.append("source_quote_fragment")
+        if factual and (not source_present or not isinstance(raw_sq, str)):
+            invalid_reasons.append("source_quote_schema")
 
         # Keep raw full-string verification separate from adequacy so the
         # narrow advisory consistency check can recognize a short exact date.
-        source_full_string = False
-        if nsq:
-            if idx is not None and 0 <= idx < len(norm_sources) \
-                    and nsq in norm_sources[idx]:
-                source_full_string = True
-            elif any(nsq in t for t in norm_sources):
-                source_full_string = True
+        # Attribution is exclusively the declared in-range inventory index;
+        # neither coercion nor an any-source fallback can promote a mismatch.
+        source_full_string = bool(
+            nsq and idx is not None and 0 <= idx < len(norm_sources)
+            and nsq in norm_sources[idx])
         source_verbatim = bool(
             len(nsq) >= AUDIT_EVIDENCE_MIN_CHARS and source_full_string)
         quote_verbatim = bool(nq) and nq in norm_prose
@@ -1028,7 +1216,7 @@ def _accept_chronology_audit(entries, source_texts, prose_text,
                 rec["advisory_reason"] = "dateline_only_unsupported_precision"
         out.append(rec)
         if dates:
-            key = (kind, nq, tuple(sorted(dates)), idx)
+            key = (kind, nq, tuple(sorted(dates, key=repr)), idx)
             dedup_groups.setdefault(key, []).append(len(out) - 1)
     # Dedup only after every entry has independent verification/eligibility.
     # Keep the first verified blocking member as the group's single blocking
