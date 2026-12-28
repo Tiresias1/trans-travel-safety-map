@@ -22,8 +22,8 @@ environment; no network, no credentials, no data writes):
      below the 24,000 generation lane) with minimal reasoning because
      reasoning tokens share max_tokens; concise bounded prompt instructions
      (most-material-first cap, attribution exceptions, shortest verbatim
-     excerpts, complete final JSON only), with no real-unit names in the
-     production prompt.
+     complete event/actor/date evidence clauses, complete final JSON only),
+     with no real-unit names in the production prompt.
   7. unsupported_date without a source_quote stays visible, unverified and
      non-blocking (a documented residual recall limitation), never clean.
   8. Provider reasoning-token usage is surfaced for diagnosis, and the
@@ -580,6 +580,163 @@ class TestUnsupportedDateWithoutSourceQuote(unittest.TestCase):
         self.assertEqual(summary["n_blocking_records"], 0)
 
 
+class TestFragmentaryFactualEvidence(unittest.TestCase):
+    """Short/date-only factual evidence fails the attempt, not the record silently."""
+
+    def _synthetic(self):
+        rec = _rec(_src("Transgender care: the rule applied in 2023."),
+                   name="Synthetic Country", iso3="SYN", rid="SYN9R")
+        out = _out("<p>Transgender care: the rule applied in 2024.</p>")
+        quote = "Transgender care: the rule applied in 2024."
+        return rec, out, quote
+
+    def _synthetic_reply(self, source_quote):
+        _rec, _out, quote = self._synthetic()
+        return json.dumps({"violations": [{
+            "field": "summary", "quote": quote, "source_index": 0,
+            "source_quote": source_quote, "kind": "date_contradicts_source"}]})
+
+    def test_short_exact_source_quote_retries_then_clean_recovers(self):
+        rec, out, _quote = self._synthetic()
+        replies = [_stub(self._synthetic_reply("2023")),
+                   _stub('{"violations": []}')]
+        vs, info, costs, pv = _run_audit(out, rec, replies)
+        self.assertEqual(vs, [])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(info["attempts"], 2)
+        self.assertTrue(info["retried"])
+        self.assertNotIn("evidence_invalid", info)
+        self.assertEqual(len(pv.calls), 2)  # exactly one bounded retry
+        self.assertEqual(costs, [Decimal("0.001"), Decimal("0.001")])
+
+    def test_short_exact_source_quote_repeated_is_nonclean(self):
+        rec, out, _quote = self._synthetic()
+        reply = self._synthetic_reply("2023")
+        vs, info, costs, pv = _run_audit(
+            out, rec, [_stub(reply), _stub(reply)])
+        self.assertEqual(vs, [])
+        self.assertEqual(info["audit_status"], "malformed_reply")
+        self.assertEqual(info["status"], "malformed_reply:evidence_invalid")
+        self.assertEqual(info["attempts"], 2)
+        self.assertEqual(len(pv.calls), 2)
+        self.assertEqual(costs, [Decimal("0.001"), Decimal("0.001")])
+        self.assertEqual(info["evidence_invalid"][0]["reasons"],
+                         ["source_quote_fragment"])
+        self.assertEqual(C.audit_status_category(info), "malformed_reply")
+
+    def test_general_fragment_forms_and_sufficient_context(self):
+        fragments = (
+            "2023", "29 August 2023", "August 29, 2023", "2023-08-29",
+            "29/08/2023", "August 2023", "28 August", "Example Ville",
+            "September.",
+        )
+        for fragment in fragments:
+            with self.subTest(fragment=fragment):
+                self.assertTrue(C._audit_evidence_fragment(fragment))
+        sufficient = (
+            "the rule applied in 2023", "effective 3 March 2020",
+            "the Act took effect 28 August 2023", "court ruled",
+        )
+        for text in sufficient:
+            with self.subTest(text=text):
+                self.assertFalse(C._audit_evidence_fragment(text))
+
+    def test_full_date_only_source_quote_repeated_is_nonclean(self):
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": _QUOTE_MO, "source_index": 0,
+            "source_quote": "28 August 2023", "kind": "ordering_inverted"}]})
+        vs, info, costs, pv = _run_audit(
+            _MO_OUT, _MO_REC, [_stub(reply), _stub(reply)])
+        self.assertEqual(vs, [])
+        self.assertEqual(info["audit_status"], "malformed_reply")
+        self.assertEqual(info["status"], "malformed_reply:evidence_invalid")
+        self.assertEqual(info["attempts"], 2)
+        self.assertEqual(info["evidence_invalid"][0]["reasons"],
+                         ["source_quote_fragment"])
+
+    def test_full_date_only_dossier_quote_repeated_is_nonclean(self):
+        quote = "29 August 2023"
+        out = _out("<p>" + quote + "</p>")
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": quote, "source_index": 0,
+            "source_quote": "the Act took effect 28 August 2023",
+            "kind": "ordering_inverted"}]})
+        vs, info, costs, pv = _run_audit(
+            out, _MO_REC, [_stub(reply), _stub(reply)])
+        self.assertEqual(vs, [])
+        self.assertEqual(info["audit_status"], "malformed_reply")
+        self.assertEqual(info["status"], "malformed_reply:evidence_invalid")
+        self.assertEqual(info["evidence_invalid"][0]["reasons"],
+                         ["dossier_quote_fragment"])
+
+    def test_fragment_verification_flags_preserve_full_string_checks(self):
+        _lines, texts = C._chronology_inventory(_MO_REC)
+        prose = " ".join(str(_MO_OUT[k]) for k in C.VISIBLE_FIELDS)
+        invalid = []
+        vs = C._accept_chronology_audit(
+            [{"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
+              "source_quote": "28 August 2023", "kind": "ordering_inverted"}],
+            texts, prose, invalid_evidence=invalid)
+        self.assertEqual(len(invalid), 1)
+        self.assertTrue(vs[0]["quote_verified"])
+        self.assertFalse(vs[0]["source_quote_verified"])
+        self.assertFalse(vs[0]["blocking"])
+        self.assertEqual(vs[0]["evidence_invalid"], ["source_quote_fragment"])
+
+        invalid = []
+        vs = C._accept_chronology_audit(
+            [{"field": "summary", "quote": "29 August 2023", "source_index": 0,
+              "source_quote": "the Act took effect 28 August 2023",
+              "kind": "ordering_inverted"}],
+            texts, "Before 29 August 2023 after", invalid_evidence=invalid)
+        self.assertEqual(len(invalid), 1)
+        self.assertFalse(vs[0]["quote_verified"])
+        self.assertTrue(vs[0]["source_quote_verified"])
+        self.assertFalse(vs[0]["blocking"])
+        self.assertEqual(vs[0]["evidence_invalid"], ["dossier_quote_fragment"])
+
+    def test_advisory_short_fragment_is_not_reclassified(self):
+        rec = _rec(_src("Transgender care: a report from 2023."))
+        out = _out("<p>2023</p>")
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": "2023", "source_index": 0,
+            "source_quote": "2023", "kind": "dateline_as_event_date"}]})
+        vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(info["attempts"], 1)
+        self.assertEqual(len(vs), 1)
+        self.assertTrue(vs[0]["advisory"])
+        self.assertFalse(vs[0]["blocking"])
+        self.assertEqual(info["n_advisory"], 1)
+
+    def test_long_nonverbatim_factual_accusation_is_not_reclassified(self):
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": _QUOTE_MO, "source_index": 0,
+            "source_quote": "the Act took effect 27 August 2023",
+            "kind": "ordering_inverted"}]})
+        vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, [_stub(reply)])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(info["attempts"], 1)
+        self.assertEqual(len(vs), 1)
+        self.assertFalse(vs[0]["source_quote_verified"])
+        self.assertFalse(vs[0]["blocking"])
+
+    def test_full_context_missouri_shape_still_blocks_without_retry(self):
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": _QUOTE_MO, "source_index": 0,
+            "source_quote": "the Act took effect 28 August 2023",
+            "kind": "ordering_inverted"}]})
+        vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, [_stub(reply)])
+        self.assertEqual(info["audit_status"], "ok")
+        self.assertEqual(info["attempts"], 1)
+        self.assertEqual(info["n_blocking"], 1)
+        self.assertEqual(len(vs), 1)
+        self.assertTrue(vs[0]["quote_verified"])
+        self.assertTrue(vs[0]["source_quote_verified"])
+        self.assertTrue(vs[0]["blocking"])
+        self.assertNotIn("evidence_invalid", vs[0])
+
+
 class TestTruncatedReplyRejected(unittest.TestCase):
     def _clean_rec(self):
         return _rec(_src("Transgender care: a rule applies."))
@@ -748,6 +905,9 @@ class TestBoundedAdapterAndPrompt(unittest.TestCase):
         self.assertIn("published", p)          # structured-published exception
         self.assertIn("dateline_only_unattributed", p)  # advisory kind visible
         self.assertIn(f"at most {C.AUDIT_QUOTE_MAX_CHARS} characters", p)
+        self.assertIn("smallest COMPLETE relevant event/actor/date clause", p)
+        self.assertIn("never an isolated year, date, or fragment", p)
+        self.assertNotIn("shortest VERBATIM", p)
         self.assertIn("complete final JSON object ONCE", p)
         self.assertIn("no reasoning", p)
         self.assertIn("Do not repeat the source inventory", p)

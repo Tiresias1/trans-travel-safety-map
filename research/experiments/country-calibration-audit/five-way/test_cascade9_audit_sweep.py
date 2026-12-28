@@ -205,6 +205,92 @@ class TestParentContextAudit(unittest.TestCase):
             bare_texts, " ".join(out[k] for k in C.VISIBLE_FIELDS))
         self.assertFalse(unblocked[0]["blocking"])
 
+class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
+    def _run_country(self, audit_replies):
+        rec = _rec(_src("Transgender care: the rule applied in 2023."),
+                   name="Synthetic Country", iso3="SYN", rid="SYN9")
+        out = _out("<p>Transgender care: the rule applied in 2024.</p>")
+        writes = []
+        env = _forced_env()
+        env["apply_write"] = lambda kind, rid, value: writes.append((kind, rid, value))
+        replies = [_stub(json.dumps(out))] + [
+            _stub(reply) if isinstance(reply, str) else reply
+            for reply in audit_replies]
+        with _Provider(replies) as pv, _Patch(**env):
+            e, total = C.process_record(
+                rec, "country", "SYN9", _entry(), {"SYN9": dict(rec)}, {},
+                Decimal("0"))
+        return e, total, writes, pv
+
+    def _audit_reply(self, source_quote):
+        return json.dumps({"violations": [{
+            "field": "summary",
+            "quote": "Transgender care: the rule applied in 2024.",
+            "source_index": 0, "source_quote": source_quote,
+            "kind": "date_contradicts_source"}]})
+
+    def test_short_exact_excerpt_bounded_failure_no_write(self):
+        # Authoritative review reproduction: "2023" is an exact source
+        # substring, but is not sufficient factual evidence. Two inadequate
+        # attempts must be non-ok and CASCADE9/AUDIT_REQUIRED must not write.
+        reply = self._audit_reply("2023")
+        e, total, writes, pv = self._run_country([reply, reply])
+        self.assertEqual(e["status"], "rejected")
+        self.assertEqual(writes, [])
+        self.assertEqual(pv.kinds, ["gen", "audit", "audit"])
+        self.assertEqual(e["chronology_audit"]["audit_status"], "malformed_reply")
+        self.assertEqual(e["chronology_audit"]["status"],
+                         "malformed_reply:evidence_invalid")
+        self.assertEqual(e["chronology_audit"]["attempts"], 2)
+        self.assertEqual(Decimal(e["chronology_audit_cost_usd"]), Decimal("0.002"))
+        self.assertTrue(any("audit_nonclean:malformed_reply" in str(p)
+                            for p in e["problems"]), e["problems"])
+
+    def test_short_exact_excerpt_then_clean_recovers_and_writes(self):
+        e, total, writes, pv = self._run_country(
+            [self._audit_reply("2023"), '{"violations": []}'])
+        self.assertEqual(e["status"], "written")
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(pv.kinds, ["gen", "audit", "audit"])
+        self.assertEqual(e["chronology_audit"]["audit_status"], "ok")
+        self.assertEqual(e["chronology_audit"]["attempts"], 2)
+        self.assertTrue(e["chronology_audit"]["retried"])
+        self.assertNotIn("evidence_invalid", e["chronology_audit"])
+
+    def test_short_excerpt_then_full_context_routes_blocking_retry(self):
+        e, total, writes, pv = self._run_country([
+            self._audit_reply("2023"),
+            self._audit_reply("the rule applied in 2023"),
+            RuntimeError("offline retry stop")])
+        self.assertEqual(e["status"], "rejected")
+        self.assertEqual(writes, [])
+        self.assertEqual(pv.kinds, ["gen", "audit", "audit", "gen"])
+        self.assertEqual(e["chronology_audit"]["audit_status"], "ok")
+        self.assertEqual(e["chronology_audit"]["attempts"], 2)
+        self.assertEqual(e["chronology_audit"]["n_blocking"], 1)
+        self.assertEqual(e["chronology_retry"]["trigger"], "chronology_audit")
+        stored = e["chronology_audit_violations"]
+        self.assertEqual(len(stored), 1)
+        self.assertTrue(stored[0]["source_quote_verified"])
+        self.assertTrue(stored[0]["blocking"])
+
+    def test_full_date_only_source_excerpt_bounded_failure_no_write(self):
+        # A full date exceeds the old eight-character threshold and is
+        # verbatim, so this specifically covers the non-short fragment case.
+        reply = json.dumps({"violations": [{
+            "field": "summary", "quote": _QUOTE, "source_index": 0,
+            "source_quote": "28 August 2023", "kind": "ordering_inverted"}]})
+        e, total, writes, pv = _run_admin1([
+            _stub(json.dumps(_MO_OUT)), _stub(reply), _stub(reply)])
+        self.assertEqual(e["status"], "rejected")
+        self.assertEqual(writes, [])
+        self.assertEqual(pv.kinds, ["gen", "audit", "audit"])
+        self.assertEqual(e["chronology_audit"]["audit_status"], "malformed_reply")
+        self.assertEqual(e["chronology_audit"]["status"],
+                         "malformed_reply:evidence_invalid")
+        self.assertEqual(e["chronology_audit"]["attempts"], 2)
+
+
 class TestSweepModes(unittest.TestCase):
     def _stores(self):
         countries = {

@@ -665,6 +665,9 @@ _CHRONOLOGY_AUDIT_SYSTEM = (
 # Prompt and persistence bound for each model-emitted evidence excerpt.
 # Verification still uses the complete emitted strings before storage truncation.
 AUDIT_QUOTE_MAX_CHARS = 600
+# Minimum normalized evidence length already used for source verification.
+# Factual findings also reject clear date/name-only fragments below.
+AUDIT_EVIDENCE_MIN_CHARS = 8
 _CHRONOLOGY_AUDIT_PROMPT = """Audit the DOSSIER against the SOURCE INVENTORY the writer saw.
 Report ONLY chronology / attribution violations: at most 8, most material
 first (factual-error kinds before advisory dateline-class kinds).
@@ -683,7 +686,7 @@ NOT violations:
 Rules:
 - Do not use outside world knowledge as support; only the SOURCE INVENTORY counts.
 - Report a violation only when you can quote the dossier VERBATIM in "quote" and, when a source bears on it, quote that source VERBATIM in "source_quote" with its 0-based "source_index" in the inventory below.
-- Use the shortest VERBATIM excerpts that prove each finding; each "quote" and "source_quote" is at most {audit_quote_max} characters. Do not repeat the source inventory or restate one finding; keep distinct findings separate.
+- Use the smallest COMPLETE relevant event/actor/date clause that proves each finding, never an isolated year, date, or fragment; each "quote" and "source_quote" is at most {audit_quote_max} characters. Do not repeat the source inventory or restate one finding; keep distinct findings separate.
 - Return {"violations": []} when the dossier is clean.
 - Emit the complete final JSON object ONCE within the output budget: no reasoning, explanations, notes, prose, or fences; never stop mid-object.
 Return ONLY JSON: {"violations": [{"field": "summary|tangentialFactors|localsOnly|outOfScopeNotes", "quote": "<verbatim dossier sentence>", "source_index": <int or null>, "source_quote": "<verbatim source excerpt or empty>", "kind": "unsupported_date|date_contradicts_source|ordering_inverted|attribution_drift|dateline_as_event_date|dateline_only_unattributed"}]}""".replace(
@@ -714,6 +717,46 @@ _AUDIT_ATTRIBUTION_RE = re.compile(
     r"\b(as of|reported (?:on|in)|last updated?|according to|"
     r"published (?:on|in)|in (?:a|an) \d{4} (?:chapter|report|article|study))\b",
     re.I)
+
+
+def _audit_evidence_fragment(text):
+    """Return True for clear date-only, name-only, or context-free fragments.
+
+    This is deliberately structural, not a grammatical clause parser: remove
+    every date form recognized by the deterministic chronology gate, then
+    require non-stopword alphabetic event context to remain. Thus an isolated
+    year, full/numeric/month-precision date, date range, or capitalized-name-
+    only phrase is inadequate, while a short clause such as "effective 3 March
+    2020" retains its event context. Longer nonverbatim accusations are not
+    reclassified by this helper; existing verbatim verification still decides
+    those entries. A fully title-case clause can be rejected conservatively
+    and retried; clean and advisory records are not subject to this screen.
+    """
+    t = CR._chrono_norm_text(html.unescape(str(text or "")))
+    t = re.sub(r"<[^>]+>", " ", t).strip()
+    if not t:
+        return False
+    remainder = t
+    date_patterns = (
+        CR._DATE_DMY, CR._DATE_MDY, CR._DATE_ISO, CR._DATE_NUM,
+        CR._URL_YMD, CR._URL_YMONTHD, CR._URL_YYYYMMDD,
+        CR._FRAG_DMY, CR._FRAG_MDY, CR._RANGE_MDY, CR._RANGE_DMY,
+        CR._REL_NEXT, CR._REL_PREV, CR._CHRISTMAS, CR._NEW_YEARS,
+        CR._ORDINAL_DAY, CR._YEAR_TOKEN, CR._DECADE_RE,
+        _AUDIT_MONTH_YEAR_RE,
+    )
+    for pattern in date_patterns:
+        remainder = pattern.sub(" ", remainder)
+    remainder = re.sub(r"\b(?:" + CR._MON_RE + r")\.?(?!\w)", " ",
+                       remainder, flags=re.I)
+    words = re.findall(r"[^\W\d_]+", remainder, flags=re.UNICODE)
+    content = [w for w in words if w.lower() not in CR._NON_PROPER_CAP]
+    if not content:
+        return True
+    # Capitalized-name-only text (for example a place or outlet) supplies no
+    # event clause. Requiring one lowercase context word is intentionally
+    # conservative; a title-case clause may fail closed and be retried.
+    return all(w[:1].isupper() for w in content)
 
 
 def _audit_date_keys(text):
@@ -802,7 +845,7 @@ def audit_status_category(info):
 
 
 def _accept_chronology_audit(entries, source_texts, prose_text,
-                             published_date_keys=()):
+                             published_date_keys=(), invalid_evidence=None):
     """Strict acceptance of the audit's violations list: each kept entry is a
     dict with a non-empty `quote`.
 
@@ -831,6 +874,14 @@ def _accept_chronology_audit(entries, source_texts, prose_text,
     does not weaken quote checks; the deterministic chronology gate remains a
     separate backstop.
 
+    For factual kinds, a verbatim dossier quote with a below-threshold or
+    clear date-only/context-free `quote`/`source_quote` is inadequate evidence:
+    it cannot verify or block, and `invalid_evidence` (when supplied) receives
+    a reason so the caller can reject this AUDIT ATTEMPT and use its one
+    bounded malformed-reply retry. This does not reclassify long nonverbatim
+    accusations, advisory entries, or the documented unsupported_date empty-
+    source_quote residual.
+
     `published_date_keys` is an optional set of (y, m, d) keys from the
     retained sources' structured `published` fields, used only to annotate
     advisory entries whose asserted date equals a structured published date.
@@ -854,16 +905,41 @@ def _accept_chronology_audit(entries, source_texts, prose_text,
             idx = None
         sq = e.get("source_quote") if isinstance(e.get("source_quote"), str) else ""
         nq, nsq = _audit_norm(quote), _audit_norm(sq)
-        source_verified = False
-        if len(nsq) >= 8:
+        factual = kind in AUDIT_BLOCKING_KINDS
+        quote_fragment = bool(factual and nq and (
+            len(nq) < AUDIT_EVIDENCE_MIN_CHARS
+            or _audit_evidence_fragment(quote)))
+        source_fragment = bool(factual and nsq and (
+            len(nsq) < AUDIT_EVIDENCE_MIN_CHARS
+            or _audit_evidence_fragment(sq)))
+        source_verbatim = False
+        if len(nsq) >= AUDIT_EVIDENCE_MIN_CHARS:
             if idx is not None and 0 <= idx < len(norm_sources) \
                     and nsq in norm_sources[idx]:
-                source_verified = True
+                source_verbatim = True
             elif any(nsq in t for t in norm_sources):
-                source_verified = True
-        quote_verified = bool(nq) and nq in norm_prose
-        blocking = bool(kind in AUDIT_BLOCKING_KINDS
-                        and source_verified and quote_verified)
+                source_verbatim = True
+        quote_verbatim = bool(nq) and nq in norm_prose
+        quote_verified = quote_verbatim and not quote_fragment
+        source_verified = source_verbatim and not source_fragment
+        # Narrow fail-closed trigger: only a VERIFIED dossier finding with
+        # structurally inadequate evidence invalidates the attempt. Other
+        # unverified model accusations keep their existing visible/nonblocking
+        # behavior instead of flooding the malformed-retry lane.
+        evidence_invalid = bool(quote_verbatim and factual
+                                and (quote_fragment or source_fragment))
+        invalid_reasons = []
+        if evidence_invalid:
+            if quote_fragment:
+                invalid_reasons.append("dossier_quote_fragment")
+            if source_fragment:
+                invalid_reasons.append("source_quote_fragment")
+            if invalid_evidence is not None:
+                invalid_evidence.append({
+                    "field": field, "kind": kind,
+                    "reasons": list(invalid_reasons)})
+        blocking = bool(factual and source_verified and quote_verified
+                        and not evidence_invalid)
         rec = {"field": field,
                "quote": quote.strip()[:AUDIT_QUOTE_MAX_CHARS],
                "source_index": idx, "kind": kind,
@@ -872,6 +948,8 @@ def _accept_chronology_audit(entries, source_texts, prose_text,
                "source_quote_verified": source_verified,
                "quote_verified": quote_verified,
                "blocking": blocking}
+        if evidence_invalid:
+            rec["evidence_invalid"] = invalid_reasons
         dates = _audit_date_keys(quote)
         if kind in AUDIT_ADVISORY_KINDS:
             rec["advisory"] = True
@@ -1010,8 +1088,25 @@ def chronology_audit_violations(out, rec, add_cost, info=None,
                         parsed = None
         if (not truncated and isinstance(parsed, dict)
                 and isinstance(parsed.get("violations"), list)):
+            invalid_evidence = []
             violations = _accept_chronology_audit(
-                parsed["violations"], source_texts, prose, published_keys)
+                parsed["violations"], source_texts, prose, published_keys,
+                invalid_evidence)
+            if invalid_evidence:
+                # Inadequate factual evidence is a malformed AUDIT ATTEMPT,
+                # never an ok/clean result. Use the same single bounded retry
+                # and cost accounting as other malformed/truncated replies.
+                info.update(status="malformed_reply:evidence_invalid",
+                            usage=usage, evidence_invalid=invalid_evidence)
+                if finish_reason is not None:
+                    info["finish_reason"] = finish_reason
+                info.pop("truncated", None)
+                if attempt == 2:
+                    info.update(audit_status="malformed_reply",
+                                attempts=attempts,
+                                cost_usd=str(total_cost))
+                    return []
+                continue
             info["usage"] = usage
             info.update(status="ok", audit_status="ok",
                         attempts=attempts, cost_usd=str(total_cost))
@@ -1019,6 +1114,7 @@ def chronology_audit_violations(out, rec, add_cost, info=None,
             # metadata; persisting it would misrepresent a clean final reply.
             info.pop("finish_reason", None)
             info.pop("truncated", None)
+            info.pop("evidence_invalid", None)
             info["n_violations"] = len(violations)
             info["n_blocking"] = sum(1 for v in violations if v.get("blocking"))
             info["n_advisory"] = sum(
