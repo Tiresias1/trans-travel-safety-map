@@ -24,6 +24,28 @@ import dossier_quality_cascade as C  # noqa: E402
 import consolidate_record as CR  # noqa: E402
 
 
+def _usable_verdict(url):
+    return {"url": url, "keep": True, "on_topic": True,
+            "context_only": False, "rewritten_summary": "Synthetic usable text",
+            "text_truncated": False, "note": "", "model": "mock",
+            "spend": None}
+
+
+_TEST_VERDICT_URLS = ["https://example.org/a","https://example.org/2024/jul/24/report","https://example.org/news/20220630-update","https://example.org/g","https://example.org/d","https://example.org/e"]
+_ORIGINAL_AUDIT_VERDICT_MAP = None
+
+
+def setUpModule():
+    global _ORIGINAL_AUDIT_VERDICT_MAP
+    _ORIGINAL_AUDIT_VERDICT_MAP = C._audit_verdict_map
+    C._audit_verdict_map = lambda: {
+        url: _usable_verdict(url) for url in _TEST_VERDICT_URLS}
+
+
+def tearDownModule():
+    C._audit_verdict_map = _ORIGINAL_AUDIT_VERDICT_MAP
+
+
 def _src(summary, url="https://example.org/a", published=None,
          title="Report"):
     d = {"url": url, "title": title, "summary": summary}
@@ -323,7 +345,7 @@ class TestCascadeChronology(unittest.TestCase):
         rec = _rec(_src("Transgender policy: " + quote))
         blocking_reply = json.dumps({"violations": [{
             "field": "summary", "quote": quote, "source_index": 0,
-            "source_quote": quote, "kind": "ordering_inverted"}]})
+            "source_quote": quote, "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         costs = []
         info = {}
         with _ProviderStub([_stub_reply(blocking_reply)]) as pv:
@@ -344,7 +366,7 @@ class TestCascadeChronology(unittest.TestCase):
         low_reply = json.dumps({"violations": [{
             "field": "summary", "quote": quote,
             "source_index": None, "source_quote": "",
-            "kind": "unsupported_date"}]})
+            "kind": "unsupported_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": False}]})
         costs2, info2 = [], {}
         with _ProviderStub([_stub_reply(low_reply)]):
             vs2 = C.chronology_audit_violations(
@@ -390,7 +412,7 @@ class TestCascadeChronology(unittest.TestCase):
             "<p>Transgender policy: " + quote + "</p>"))
         audit_json = json.dumps({"violations": [{
             "field": "summary", "quote": quote, "source_index": 0,
-            "source_quote": quote, "kind": "ordering_inverted"}]})
+            "source_quote": quote, "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         writes = []
         countries = {"rid8": dict(rec)}
         with _ProviderStub([

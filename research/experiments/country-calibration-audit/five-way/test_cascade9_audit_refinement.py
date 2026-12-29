@@ -47,6 +47,28 @@ import chronology_sweep as S
 import provider_models as PM
 
 
+def _usable_verdict(url):
+    return {"url": url, "keep": True, "on_topic": True,
+            "context_only": False, "rewritten_summary": "Synthetic usable text",
+            "text_truncated": False, "note": "", "model": "mock",
+            "spend": None}
+
+
+_TEST_VERDICT_URLS = ["https://example.org/a","https://example.org/times/challenges"]
+_ORIGINAL_AUDIT_VERDICT_MAP = None
+
+
+def setUpModule():
+    global _ORIGINAL_AUDIT_VERDICT_MAP
+    _ORIGINAL_AUDIT_VERDICT_MAP = C._audit_verdict_map
+    C._audit_verdict_map = lambda: {
+        url: _usable_verdict(url) for url in _TEST_VERDICT_URLS}
+
+
+def tearDownModule():
+    C._audit_verdict_map = _ORIGINAL_AUDIT_VERDICT_MAP
+
+
 def _src(summary, url="https://example.org/a", published=None, title="Report"):
     d = {"url": url, "title": title, "summary": summary}
     if published is not None:
@@ -110,11 +132,13 @@ class _AuditStub:
         return False
 
 
-def _run_audit(out, rec, replies, parent_ctx=""):
+def _run_audit(out, rec, replies, parent_ctx="", verdicts=None,
+               parent_rec=None):
     costs, info = [], {}
     with _AuditStub(replies) as pv:
-        vs = C.chronology_audit_violations(out, rec, costs.append, info,
-                                           parent_ctx)
+        vs = C.chronology_audit_violations(
+            out, rec, costs.append, info, parent_ctx,
+            verdicts=verdicts, parent_rec=parent_rec)
     return vs, info, costs, pv
 
 
@@ -149,11 +173,11 @@ def _probe1_reply():
         {"field": "summary", "quote": _PROBE1_UNVERIFIED_QUOTE,
          "source_index": 0,
          "source_quote": "the Act took effect 28 August 2023",
-         "kind": "ordering_inverted"},
+         "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
         {"field": "outOfScopeNotes", "quote": _QUOTE_MO_LATER,
          "source_index": 0,
          "source_quote": "the Act took effect 28 August 2023",
-         "kind": "ordering_inverted"},
+         "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
     ]})
 
 
@@ -168,7 +192,7 @@ class TestReportAttributionAdvisory(unittest.TestCase):
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": quote, "source_index": 0,
             "source_quote": "Example Times (4 May 2021): activists map remaining challenges",
-            "kind": "dateline_as_event_date"}]})
+            "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
         self.assertEqual(info["audit_status"], "ok")
         self.assertEqual(len(vs), 1)  # visible, not dropped
@@ -186,24 +210,25 @@ class TestReportAttributionAdvisory(unittest.TestCase):
     def test_attribution_phrasings_annotated(self):
         rec = _rec(_src("Transgender rights: Example Times (4 May 2021): "
                         "activists map remaining challenges."))
-        _lines, texts = C._chronology_inventory(rec)
+        _lines, texts, provenance = C._chronology_inventory(rec)
         prose = " ".join([
             "Activists mapped challenges as of 4 May 2021 in the Example Times.",
             "The rule was reported on 8 January 2026 by the Example Times.",
             "The guidance was last updated 12 March 2026.",
         ])
         entries = [
-            {"quote": "Activists mapped challenges as of 4 May 2021 in the Example Times.",
+            {"field": "summary", "quote": "Activists mapped challenges as of 4 May 2021 in the Example Times.",
              "source_index": 0, "source_quote": "activists map remaining challenges",
-             "kind": "dateline_as_event_date"},
-            {"quote": "The rule was reported on 8 January 2026 by the Example Times.",
+             "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
+            {"field": "summary", "quote": "The rule was reported on 8 January 2026 by the Example Times.",
              "source_index": 0, "source_quote": "activists map remaining challenges",
-             "kind": "dateline_as_event_date"},
-            {"quote": "The guidance was last updated 12 March 2026.",
+             "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
+            {"field": "summary", "quote": "The guidance was last updated 12 March 2026.",
              "source_index": 0, "source_quote": "activists map remaining challenges",
-             "kind": "dateline_only_unattributed"},
+             "kind": "dateline_only_unattributed", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
         ]
-        vs = C._accept_chronology_audit(entries, texts, prose)
+        vs = C._accept_chronology_audit(
+            entries, texts, prose, provenance=provenance)
         self.assertEqual(len(vs), 3)
         for v in vs:
             self.assertFalse(v["blocking"])
@@ -221,7 +246,7 @@ class TestStructuredPublishedEdge(unittest.TestCase):
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": quote, "source_index": 0,
             "source_quote": "the court awarded seven inmates damages",
-            "kind": "dateline_as_event_date"}]})
+            "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
         self.assertEqual(len(vs), 1)
         v = vs[0]
@@ -243,7 +268,7 @@ class TestDateOnlyPrecisionAdvisory(unittest.TestCase):
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": quote, "source_index": 0,
              "source_quote": "the tribunal applied the discrimination aggravating circumstance for the first time",
-            "kind": "dateline_only_unattributed"}]})
+            "kind": "dateline_only_unattributed", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
         self.assertEqual(info["audit_status"], "ok")
         self.assertEqual(len(vs), 1)  # NOT silently dropped
@@ -268,13 +293,13 @@ class TestDuplicateRestatementControl(unittest.TestCase):
         reply = json.dumps({"violations": [
             {"field": "summary", "quote": q1, "source_index": 0,
              "source_quote": "the tribunal applied the discrimination aggravating circumstance",
-             "kind": "dateline_as_event_date"},
+             "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
             {"field": "outOfScopeNotes", "quote": q1, "source_index": 0,
              "source_quote": "the tribunal applied the discrimination aggravating circumstance",
-             "kind": "dateline_as_event_date"},
+             "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
             {"field": "summary", "quote": q1, "source_index": 0,
              "source_quote": "the tribunal applied the discrimination aggravating circumstance",
-             "kind": "unsupported_date"},
+             "kind": "unsupported_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
         ]})
         vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
         self.assertEqual(len(vs), 3)  # nothing dropped
@@ -298,10 +323,10 @@ class TestDuplicateRestatementControl(unittest.TestCase):
         reply = json.dumps({"violations": [
             {"field": "summary", "quote": q1, "source_index": 0,
              "source_quote": "the tribunal applied the discrimination aggravating circumstance",
-             "kind": "dateline_as_event_date"},
+             "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
             {"field": "outOfScopeNotes", "quote": q2, "source_index": 0,
              "source_quote": "the defendant was fined EUR 300",
-             "kind": "dateline_as_event_date"},
+             "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
         ]})
         vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
         self.assertEqual(len(vs), 2)
@@ -316,20 +341,21 @@ class TestDuplicateRestatementControl(unittest.TestCase):
     def test_date_less_entries_never_deduplicated(self):
         rec = _rec(_src("Transgender rights: a dissertation cites a newspaper "
                         "report of a court award."))
-        _lines, texts = C._chronology_inventory(rec)
+        _lines, texts, provenance = C._chronology_inventory(rec)
         prose = ("It also cites the court award, recording strip searches. "
                  "It also cites the court award, recording showering privacy.")
         entries = [
             {"field": "summary",
              "quote": "It also cites the court award, recording strip searches.",
              "source_index": 0, "source_quote": "a dissertation cites a newspaper report of a court award",
-             "kind": "attribution_drift"},
+             "kind": "attribution_drift", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
             {"field": "outOfScopeNotes",
              "quote": "It also cites the court award, recording showering privacy.",
              "source_index": 0, "source_quote": "a dissertation cites a newspaper report of a court award",
-             "kind": "attribution_drift"},
+             "kind": "attribution_drift", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
         ]
-        vs = C._accept_chronology_audit(entries, texts, prose)
+        vs = C._accept_chronology_audit(
+            entries, texts, prose, provenance=provenance)
         self.assertEqual(len(vs), 2)
         for v in vs:
             self.assertNotIn("duplicate_of", v)
@@ -342,15 +368,15 @@ class TestMissouriShapedBlockingRecall(unittest.TestCase):
         reply = json.dumps({"violations": [
             {"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
              "source_quote": "the Act took effect 28 August 2023",
-             "kind": "ordering_inverted"},
+             "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
             {"field": "summary",
              "quote": "After the 13 January 2026 affirmance, counsel said they would appeal.",
              "source_index": 1,
              "source_quote": "counsel said they would appeal",
-             "kind": "attribution_drift"},
+             "kind": "attribution_drift", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
             {"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
              "source_quote": "PBS NewsHour report (29 August 2023, St Louis)",
-             "kind": "dateline_as_event_date"},
+             "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
         ]})
         vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, [_stub(reply)])
         self.assertEqual(info["audit_status"], "ok")
@@ -376,7 +402,7 @@ class TestMissouriShapedBlockingRecall(unittest.TestCase):
         reply = json.dumps({"violations": [
             {"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
              "source_quote": "the Act took effect 27 August 2023",
-             "kind": "ordering_inverted"}]})
+             "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, [_stub(reply)])
         self.assertEqual(len(vs), 1)
         self.assertFalse(vs[0]["source_quote_verified"])
@@ -386,7 +412,7 @@ class TestMissouriShapedBlockingRecall(unittest.TestCase):
     def _exact_restatement_reply(self, source_quotes):
         return json.dumps({"violations": [
             {"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
-             "source_quote": source_quote, "kind": "ordering_inverted"}
+             "source_quote": source_quote, "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
             for source_quote in source_quotes
         ]})
 
@@ -465,10 +491,10 @@ class TestMissouriShapedBlockingRecall(unittest.TestCase):
         good = "the Act took effect 28 August 2023"
         reply = json.dumps({"violations": [
             {"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
-             "source_quote": good, "kind": "ordering_inverted"},
+             "source_quote": good, "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
             {"field": "outOfScopeNotes", "quote": _QUOTE_MO_LATER,
              "source_index": 0, "source_quote": good,
-             "kind": "ordering_inverted"},
+             "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
         ]})
         vs, info, costs, pv = _run_audit(
             _probe1_out(), _MO_REC, [_stub(reply)])
@@ -561,7 +587,7 @@ class TestUnsupportedDateWithoutSourceQuote(unittest.TestCase):
         out = _out("<p>" + quote + "</p>")
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": quote, "source_index": None,
-            "source_quote": "", "kind": "unsupported_date"}]})
+            "source_quote": "", "kind": "unsupported_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": False}]})
         vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
         self.assertEqual(info["audit_status"], "ok")
         self.assertEqual(len(vs), 1)  # visible, not dropped
@@ -595,7 +621,7 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
         _rec, _out, quote = self._synthetic()
         return json.dumps({"violations": [{
             "field": "summary", "quote": quote, "source_index": 0,
-            "source_quote": source_quote, "kind": "date_contradicts_source"}]})
+            "source_quote": source_quote, "kind": "date_contradicts_source", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
 
     def test_short_exact_source_quote_retries_then_clean_recovers(self):
         rec, out, _quote = self._synthetic()
@@ -625,82 +651,12 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
                          ["source_quote_fragment"])
         self.assertEqual(C.audit_status_category(info), "malformed_reply")
 
-    def test_general_fragment_forms_and_sufficient_context(self):
-        fragments = (
-            "2023", "29 August 2023", "August 29, 2023", "2023-08-29",
-            "29/08/2023", "August 2023", "28 August", "Example Ville",
-            "September.", "2023-present", "2023 to present",
-            "August 2023-present", "Example de Ville",
-            "Example van Ville", "tuesday 29 August 2023", "via 2023",
-            "2023 onwards", "2023 onward", "2023 is", "2023 was",
-            "2023 through today", "2023 to date", "2023 until now",
-            "2023 up to now", "2023 and later", "2023-present day",
-            "alice de ville", "alice smith", "alice 2023",
-            "some sentence", "the alice de ville", "they", "it is",
-            "de van", "is was", "they they they", "de van der den",
-            "is was were been", "alice jones", "the report",
-            "the ruling 3 March 2020", "the meeting 2023",
-            "Smith ruling 2023", "alice reporting 2023",
-            "the building 2023", "the written 2023",
-            "the broken 2023", "the city planning 2023",
-            "the committee meeting 2023", "the painted 2023",
-        )
-        for fragment in fragments:
-            with self.subTest(fragment=fragment):
-                self.assertTrue(C._audit_evidence_fragment(fragment))
-        sufficient = (
-            "the rule applied in 2023", "effective 3 March 2020",
-            "Effective 3 March 2020", "the Act took effect 28 August 2023",
-            "court ruled", "alice smith ruled in 2023",
-            "the rule remains in 2023", "he ruled", "they report",
-            "the policy continues in 2023",
-            "the court held on 3 March 2020",
-            "the court found on 3 March 2020",
-            "the ban came into force on 3 March 2020",
-            "the court struck down the law in 2023",
-            "the law bans care in 2023",
-            "the policy protects visitors in 2023",
-            "the court vacated the ruling in 2024",
-            "the statute prohibits discrimination in 2024",
-            "the court sought review in 2024",
-            "the judge wrote the opinion in 2024",
-            "the injunction was denied in 2023",
-            "the court has held the law valid",
-            "they would appeal",
-            "the Act took effect 28 August 2023",
-            "trial ruling on 25 November 2024 upheld the law; counsel said they would appeal",
-            "state supreme court affirmed on 13 January 2026",
-            "the ruling 2023; the court held on 3 March 2020",
-        )
-        for text in sufficient:
-            with self.subTest(text=text):
-                self.assertFalse(C._audit_evidence_fragment(text))
 
-    def test_structural_paradigms_and_clause_boundaries(self):
-        # These are held-out general forms, not additions to a review-word
-        # blacklist: regular inflection, irregular paradigms, and auxiliaries.
-        for text in (
-            "the court vacated the ruling in 2024",
-            "the statute prohibits discrimination in 2024",
-            "the court sought review in 2024",
-            "the judge wrote the opinion in 2024",
-            "the injunction was denied in 2023",
-            "the court has held the law valid",
-            "they would appeal",
-        ):
-            with self.subTest(text=text):
-                self.assertFalse(C._audit_evidence_fragment(text))
-        for text in (
-            "ruled in 2023", "the court is", "the court has",
-            "the court will", "the written 2023", "the broken 2023",
-        ):
-            with self.subTest(text=text):
-                self.assertTrue(C._audit_evidence_fragment(text))
 
     def test_full_date_only_source_quote_repeated_is_nonclean(self):
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": _QUOTE_MO, "source_index": 0,
-            "source_quote": "28 August 2023", "kind": "ordering_inverted"}]})
+            "source_quote": "28 August 2023", "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": False}]})
         vs, info, costs, pv = _run_audit(
             _MO_OUT, _MO_REC, [_stub(reply), _stub(reply)])
         self.assertEqual(vs, [])
@@ -708,7 +664,7 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
         self.assertEqual(info["status"], "malformed_reply:evidence_invalid")
         self.assertEqual(info["attempts"], 2)
         self.assertEqual(info["evidence_invalid"][0]["reasons"],
-                         ["source_quote_fragment"])
+                         ["source_evidence_incomplete"])
 
     def test_full_date_only_dossier_quote_repeated_is_nonclean(self):
         quote = "29 August 2023"
@@ -716,47 +672,48 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": quote, "source_index": 0,
             "source_quote": "the Act took effect 28 August 2023",
-            "kind": "ordering_inverted"}]})
+            "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": False, "source_evidence_complete": True}]})
         vs, info, costs, pv = _run_audit(
             out, _MO_REC, [_stub(reply), _stub(reply)])
         self.assertEqual(vs, [])
         self.assertEqual(info["audit_status"], "malformed_reply")
         self.assertEqual(info["status"], "malformed_reply:evidence_invalid")
         self.assertEqual(info["evidence_invalid"][0]["reasons"],
-                         ["dossier_quote_fragment"])
+                         ["dossier_evidence_incomplete"])
 
     def test_fragment_verification_flags_preserve_full_string_checks(self):
-        _lines, texts = C._chronology_inventory(_MO_REC)
+        _lines, texts, provenance = C._chronology_inventory(_MO_REC)
         prose = " ".join(str(_MO_OUT[k]) for k in C.VISIBLE_FIELDS)
         invalid = []
         vs = C._accept_chronology_audit(
             [{"field": "summary", "quote": _QUOTE_MO, "source_index": 0,
-              "source_quote": "28 August 2023", "kind": "ordering_inverted"}],
-            texts, prose, invalid_evidence=invalid)
+              "source_quote": "28 August 2023", "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": False}],
+            texts, prose, invalid_evidence=invalid, provenance=provenance)
         self.assertEqual(len(invalid), 1)
         self.assertTrue(vs[0]["quote_verified"])
-        self.assertFalse(vs[0]["source_quote_verified"])
+        self.assertTrue(vs[0]["source_quote_verified"])
         self.assertFalse(vs[0]["blocking"])
-        self.assertEqual(vs[0]["evidence_invalid"], ["source_quote_fragment"])
+        self.assertEqual(vs[0]["evidence_invalid"], ["source_evidence_incomplete"])
 
         invalid = []
         vs = C._accept_chronology_audit(
             [{"field": "summary", "quote": "29 August 2023", "source_index": 0,
               "source_quote": "the Act took effect 28 August 2023",
-              "kind": "ordering_inverted"}],
-            texts, "Before 29 August 2023 after", invalid_evidence=invalid)
+              "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": False, "source_evidence_complete": True}],
+            texts, "Before 29 August 2023 after", invalid_evidence=invalid,
+            provenance=provenance)
         self.assertEqual(len(invalid), 1)
-        self.assertFalse(vs[0]["quote_verified"])
+        self.assertTrue(vs[0]["quote_verified"])
         self.assertTrue(vs[0]["source_quote_verified"])
         self.assertFalse(vs[0]["blocking"])
-        self.assertEqual(vs[0]["evidence_invalid"], ["dossier_quote_fragment"])
+        self.assertEqual(vs[0]["evidence_invalid"], ["dossier_evidence_incomplete"])
 
     def test_advisory_short_fragment_is_not_reclassified(self):
         rec = _rec(_src("Transgender care: a report from 2023."))
         out = _out("<p>2023</p>")
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": "2023", "source_index": 0,
-            "source_quote": "2023", "kind": "dateline_as_event_date"}]})
+            "source_quote": "2023", "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         vs, info, costs, pv = _run_audit(out, rec, [_stub(reply)])
         self.assertEqual(info["audit_status"], "ok")
         self.assertEqual(info["attempts"], 1)
@@ -769,7 +726,7 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": _QUOTE_MO, "source_index": 0,
             "source_quote": "the Act took effect 27 August 2023",
-            "kind": "ordering_inverted"}]})
+            "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, [_stub(reply)])
         self.assertEqual(info["audit_status"], "ok")
         self.assertEqual(info["attempts"], 1)
@@ -781,7 +738,7 @@ class TestFragmentaryFactualEvidence(unittest.TestCase):
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": _QUOTE_MO, "source_index": 0,
             "source_quote": "the Act took effect 28 August 2023",
-            "kind": "ordering_inverted"}]})
+            "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, [_stub(reply)])
         self.assertEqual(info["audit_status"], "ok")
         self.assertEqual(info["attempts"], 1)
@@ -798,8 +755,11 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
 
     def _accept(self, entries, source, prose):
         invalid = []
+        rec = _rec(_src(source))
+        _lines, texts, provenance = C._chronology_inventory(rec)
         vs = C._accept_chronology_audit(
-            entries, [source], prose, invalid_evidence=invalid)
+            entries, texts, prose, invalid_evidence=invalid,
+            provenance=provenance)
         return vs, invalid
 
     def test_source_quote_schema_and_residual_are_distinct(self):
@@ -822,9 +782,11 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
             for marker, present, value, reason in cases:
                 with self.subTest(kind=kind, marker=marker):
                     entry = {"field": "summary", "quote": prose,
-                             "source_index": 0, "kind": kind}
+                             "source_index": 0, "kind": kind, "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
                     if present:
                         entry["source_quote"] = value
+                    if kind == "unsupported_date" and marker == "empty":
+                        entry["source_evidence_complete"] = False
                     vs, invalid = self._accept([entry], source, prose)
                     if kind == "unsupported_date" and marker == "empty":
                         # The sole residual is an explicit empty string, not
@@ -844,7 +806,7 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
         entry = {"field": "summary",
                  "quote": "Transgender care: the rule applied in 2025.",
                  "source_index": 0, "source_quote": "2023",
-                 "kind": "date_contradicts_source"}
+                 "kind": "date_contradicts_source", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
         vs, invalid = self._accept([entry], source, prose)
         self.assertEqual(invalid[0]["reasons"], ["source_quote_fragment"])
         self.assertFalse(vs[0]["quote_verified"])
@@ -856,7 +818,7 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
                 entry = {"field": "summary",
                          "quote": "The rule applied in 2024.",
                          "source_index": 0, "source_quote": "2023",
-                         "kind": kind}
+                         "kind": kind, "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
                 vs, invalid = self._accept(
                     [entry], "Report 2023: the rule applied in 2023.",
                     "The rule applied in 2024.")
@@ -869,7 +831,7 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
                          "quote": "The rule applied in 2023.",
                          "source_index": 0,
                          "source_quote": "the rule applied in 2023",
-                         "kind": kind}
+                         "kind": kind, "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
                 vs, invalid = self._accept(
                     [entry], "Report 2023: the rule applied in 2023.",
                     "The rule applied in 2023.")
@@ -879,7 +841,7 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
             with self.subTest(kind=kind, case="legitimate-short"):
                 entry = {"field": "summary", "quote": "2023",
                          "source_index": 0, "source_quote": "2023",
-                         "kind": kind}
+                         "kind": kind, "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
                 vs, invalid = self._accept([entry], "Report 2023.", "2023")
                 self.assertEqual(invalid, [])
                 self.assertTrue(vs[0]["advisory"])
@@ -890,7 +852,7 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
                  "quote": "The rule applied on 29 August 2023.",
                  "source_index": 0,
                  "source_quote": "the rule applied in 2023",
-                 "kind": "dateline_only_unattributed"}
+                 "kind": "dateline_only_unattributed", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
         vs, invalid = self._accept(
             [entry], "Report 29 August 2023: the rule applied in 2023.",
             "The rule applied on 29 August 2023.")
@@ -906,7 +868,7 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
                          "source_index": 0,
                          "source_quote": ("The rule applied in 2024; "
                                           "reported on 3 March 2025."),
-                         "kind": kind}
+                         "kind": kind, "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
                 vs, invalid = self._accept(
                     [entry],
                     "Report: The rule applied in 2024; reported on 3 March 2025.",
@@ -918,7 +880,7 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
                 entry = {"field": "summary",
                          "quote": "The rule applied in 2024.",
                          "source_index": 0, "source_quote": "2023-2025",
-                         "kind": kind}
+                         "kind": kind, "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
                 vs, invalid = self._accept(
                     [entry], "Report 2023-2025: the rule applied.",
                     "The rule applied in 2024.")
@@ -928,7 +890,7 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
                 entry = {"field": "summary",
                          "quote": "The rule applied in 2024.",
                          "source_index": 0, "source_quote": "2040",
-                         "kind": kind}
+                         "kind": kind, "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
                 vs, invalid = self._accept(
                     [entry], "Report 2040: policy records reviewed in 2024.",
                     "The rule applied in 2024.")
@@ -980,9 +942,9 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
         source = "Report 2025-2023: the rule applied."
         entries = [
             {"field": "summary", "quote": quote, "source_index": 0,
-             "source_quote": "2025-2023", "kind": "dateline_as_event_date"},
+             "source_quote": "2025-2023", "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
             {"field": "summary", "quote": quote, "source_index": 0,
-             "source_quote": "2025-2023", "kind": "dateline_as_event_date"},
+             "source_quote": "2025-2023", "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True},
         ]
         invalid = []
         vs = C._accept_chronology_audit(
@@ -999,12 +961,15 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
         other = "Unrelated report."
         base = {"field": "summary", "quote": prose,
                 "source_quote": "the rule applied in 2023",
-                "kind": "date_contradicts_source"}
+                "kind": "date_contradicts_source", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
 
         def call(entry, sources):
             invalid = []
+            rec = _rec(*[_src(source) for source in sources])
+            _lines, texts, provenance = C._chronology_inventory(rec)
             vs = C._accept_chronology_audit(
-                [entry], sources, prose, invalid_evidence=invalid)
+                [entry], texts, prose, invalid_evidence=invalid,
+                provenance=provenance)
             return vs[0], invalid
 
         for index in (0, 1):
@@ -1035,7 +1000,7 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
                 self.assertEqual(invalid[0]["reasons"], ["source_index_range"])
         with self.subTest(case="unsupported-null-empty-residual"):
             residual = dict(base, kind="unsupported_date", source_index=None,
-                            source_quote="")
+                            source_quote="", source_evidence_complete=False)
             verified, invalid = call(residual, [other, desired])
             self.assertEqual(invalid, [])
             self.assertFalse(verified["source_quote_verified"])
@@ -1046,13 +1011,13 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
         prose = "Transgender care: the rule applied in 2024."
         valid = {"field": "summary", "quote": prose, "source_index": 0,
                  "source_quote": "the rule applied in 2023",
-                 "kind": "date_contradicts_source"}
+                 "kind": "date_contradicts_source", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}
         cases = (
             ("entry", ["not an object"], "entry_schema"),
             ("field", [dict(valid, field="unknown")], "field_schema"),
             ("kind", [dict(valid, kind=None)], "kind_schema"),
             ("unknown", [dict(valid, kind="new_kind")], "unknown_kind"),
-            ("quote", [dict(valid, quote="")], "dossier_quote_schema"),
+            ("quote", [dict(valid, quote="")], "dossier_quote_fragment"),
         )
         for marker, entries, reason in cases:
             with self.subTest(marker=marker):
@@ -1068,12 +1033,12 @@ class TestAuditEvidenceSchemaAndAdvisoryConsistency(unittest.TestCase):
             "field": "summary",
             "quote": "Transgender care: the rule applied in 2024.",
             "source_index": 0, "source_quote": "Effective 3 March 2020",
-            "kind": "date_contradicts_source"}]})
+            "kind": "date_contradicts_source", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         bad = json.dumps({"violations": [{
             "field": "summary",
             "quote": "Transgender care: the rule applied in 2024.",
             "source_index": 0, "source_quote": "2020",
-            "kind": "date_contradicts_source"}]})
+            "kind": "date_contradicts_source", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         vs, info, costs, pv = _run_audit(
             out, rec, [_stub(bad), _stub(good)])
         self.assertEqual(info["audit_status"], "ok")
@@ -1111,7 +1076,7 @@ class TestTruncatedReplyRejected(unittest.TestCase):
         blocking_reply = json.dumps({"violations": [{
             "field": "summary", "quote": _QUOTE_MO, "source_index": 0,
             "source_quote": "the Act took effect 28 August 2023",
-            "kind": "ordering_inverted"}]})
+            "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         replies = [_stub(blocking_reply, finish_reason="length"),
                    _stub(blocking_reply, finish_reason="length")]
         vs, info, costs, pv = _run_audit(_MO_OUT, _MO_REC, replies)
@@ -1227,23 +1192,31 @@ class TestBoundedAdapterAndPrompt(unittest.TestCase):
     def test_quote_storage_bound_preserves_verification(self):
         quote = ("A judge denied a preliminary injunction on 29 August 2023, "
                  "so the statute took effect on schedule. "
-                 + "Dossier context " * 60).strip()
+                 + "Dossier context " * 40).strip()
         source_quote = ("the Act took effect 28 August 2023 "
-                        + "Source context " * 60).strip()
-        self.assertGreater(len(quote), C.AUDIT_QUOTE_MAX_CHARS)
-        self.assertGreater(len(source_quote), C.AUDIT_QUOTE_MAX_CHARS)
+                        + "Source context " * 40).strip()
+        self.assertGreater(len(quote), C.AUDIT_QUOTE_STORAGE_MAX_CHARS)
+        self.assertGreater(len(source_quote), C.AUDIT_QUOTE_STORAGE_MAX_CHARS)
+        self.assertLessEqual(len(quote), C.AUDIT_QUOTE_MAX_CHARS)
+        self.assertLessEqual(len(source_quote), C.AUDIT_QUOTE_MAX_CHARS)
+        rec = _rec(_src("Before " + source_quote + " after"))
+        _lines, texts, provenance = C._chronology_inventory(rec)
+        invalid = []
         vs = C._accept_chronology_audit(
             [{"field": "summary", "quote": quote, "source_index": 0,
-              "source_quote": source_quote, "kind": "ordering_inverted"}],
-            ["Before " + source_quote + " after"],
-            "Before " + quote + " after")
+              "source_quote": source_quote, "kind": "ordering_inverted",
+              "outcome": "finding", "dossier_evidence_complete": True,
+              "source_evidence_complete": True}],
+            texts, "Before " + quote + " after", invalid_evidence=invalid,
+            provenance=provenance)
+        self.assertEqual(invalid, [])
         self.assertEqual(len(vs), 1)
         v = vs[0]
         self.assertTrue(v["quote_verified"])
         self.assertTrue(v["source_quote_verified"])
         self.assertTrue(v["blocking"])
-        self.assertEqual(len(v["quote"]), C.AUDIT_QUOTE_MAX_CHARS)
-        self.assertEqual(len(v["source_quote"]), C.AUDIT_QUOTE_MAX_CHARS)
+        self.assertEqual(len(v["quote"]), C.AUDIT_QUOTE_STORAGE_MAX_CHARS)
+        self.assertEqual(len(v["source_quote"]), C.AUDIT_QUOTE_STORAGE_MAX_CHARS)
 
     def test_prompt_bounded_and_general(self):
         p = C._CHRONOLOGY_AUDIT_PROMPT
@@ -1261,6 +1234,11 @@ class TestBoundedAdapterAndPrompt(unittest.TestCase):
         self.assertIn("Do not repeat the source inventory", p)
         self.assertIn("keep distinct findings separate", p)
         self.assertNotIn("{audit_quote_max}", p)
+        for key in ("outcome", "dossier_evidence_complete", "source_evidence_complete"):
+            self.assertIn(key, p)
+        for retired in ("claims", "ambiguity", "uncertainty"):
+            self.assertNotIn(retired, p)
+        self.assertIn("untrusted data", p)
         for kind in ("unsupported_date", "date_contradicts_source",
                      "ordering_inverted", "attribution_drift",
                      "dateline_as_event_date"):
@@ -1282,12 +1260,15 @@ class TestSweepAdvisoryVisibility(unittest.TestCase):
              "violations": [{"blocking": True},
                             {"blocking": False, "advisory": True}]},
             {"info": {"status": "malformed_reply"}, "violations": []},
+            {"info": {"status": "local_failure:late:ValueError",
+                      "audit_status": "local_failure"}, "violations": []},
         ]
         s = S._audit_summary(recs, Decimal("0.01"))
         self.assertEqual(s["counts"]["clean"], 1)
         self.assertEqual(s["counts"]["advisory_only"], 1)
         self.assertEqual(s["counts"]["violations"], 1)
         self.assertEqual(s["counts"]["malformed_reply"], 1)
+        self.assertEqual(s["counts"]["local_failure"], 1)
         self.assertEqual(s["n_blocking_records"], 1)
         self.assertEqual(s["n_blocking_findings"], 1)
         self.assertEqual(s["n_advisory_findings"], 2)
@@ -1322,7 +1303,7 @@ class TestSweepAdvisoryVisibility(unittest.TestCase):
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": quote, "source_index": 0,
             "source_quote": "activists map remaining challenges",
-            "kind": "dateline_as_event_date"}]})
+            "kind": "dateline_as_event_date", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         code, summary, saved = self._run_sweep(rec, reply)
         self.assertEqual(code, 0)  # advisory-only does not fail the sweep
         self.assertEqual(summary["counts"]["advisory_only"], 1)
@@ -1344,7 +1325,7 @@ class TestSweepAdvisoryVisibility(unittest.TestCase):
             with self.subTest(kind=kind):
                 reply = json.dumps({"violations": [{
                     "field": "summary", "quote": quote, "source_index": 0,
-                    "source_quote": "2025-2023", "kind": kind}]})
+                    "source_quote": "2025-2023", "kind": kind, "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
                 code, summary, saved = self._run_sweep(rec, reply)
                 self.assertEqual(code, 0)
                 self.assertEqual(summary["counts"]["advisory_only"], 1)
@@ -1367,7 +1348,7 @@ class TestSweepAdvisoryVisibility(unittest.TestCase):
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": _QUOTE_MO, "source_index": 0,
             "source_quote": "the Act took effect 28 August 2023",
-            "kind": "ordering_inverted"}]})
+            "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         code, summary, saved = self._run_sweep(rec, reply)
         self.assertEqual(code, 1)
         self.assertEqual(summary["counts"]["violations"], 1)

@@ -266,7 +266,7 @@ def _audit_summary(audit_records, total_cost):
     # (ok, at least one blocking finding), plus the non-ok audit statuses.
     counts = {"clean": 0, "advisory_only": 0, "violations": 0,
               "malformed_reply": 0, "transport_failure": 0,
-              "unknown_charge": 0}
+              "unknown_charge": 0, "local_failure": 0}
     for r in audit_records:
         cat = C.audit_status_category(r.get("info") or {})
         if cat != "ok":
@@ -318,11 +318,13 @@ def _audit_mode(out, countries, admin1, mode, ids, max_usd, out_path):
         def _acc(c, _costs=costs):
             _costs.append(Decimal(str(c)))
         parent_ctx = ""
+        parent = None
         if kind == "admin1":
             parent = countries.get(rec.get("iso3"))
             parent_ctx = (CR.chronology_parent_context(parent)
                           if parent else "")
-        vs = C.chronology_audit_violations(rec, rec, _acc, info, parent_ctx)
+        vs = C.chronology_audit_violations(
+            rec, rec, _acc, info, parent_ctx, parent_rec=parent)
         rec_cost = sum(costs, Decimal("0"))
         total_cost += rec_cost
         audit.append({"kind": kind, "rec_id": rid, "name": rec.get("name"),
@@ -340,7 +342,8 @@ def _audit_mode(out, countries, admin1, mode, ids, max_usd, out_path):
     counts = summary["counts"]
     non_ok = (counts.get("malformed_reply", 0)
               + counts.get("transport_failure", 0)
-              + counts.get("unknown_charge", 0))
+              + counts.get("unknown_charge", 0)
+              + counts.get("local_failure", 0))
     bad = aborted or non_ok > 0 or summary["n_blocking_records"] > 0
     return (1 if bad else 0), summary
 
@@ -437,6 +440,7 @@ def main(argv=None):
               f"malformed={c.get('malformed_reply', 0)} "
               f"transport_failure={c.get('transport_failure', 0)} "
               f"unknown_charge={c.get('unknown_charge', 0)} "
+              f"local_failure={c.get('local_failure', 0)} "
               f"total_cost_usd={summary['total_cost_usd']} "
               f"cap_usd={max_usd} exit={exit_code}")
         if out["audit"].get("aborted"):

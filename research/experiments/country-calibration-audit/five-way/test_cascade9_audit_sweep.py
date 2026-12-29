@@ -17,6 +17,28 @@ import consolidate_record as CR
 import chronology_sweep as S
 import provider_models as PM
 
+
+def _usable_verdict(url):
+    return {"url": url, "keep": True, "on_topic": True,
+            "context_only": False, "rewritten_summary": "Synthetic usable text",
+            "text_truncated": False, "note": "", "model": "mock",
+            "spend": None}
+
+
+_TEST_VERDICT_URLS = ["https://example.org/a","https://example.org/other","https://example.org/desired"]
+_ORIGINAL_AUDIT_VERDICT_MAP = None
+
+
+def setUpModule():
+    global _ORIGINAL_AUDIT_VERDICT_MAP
+    _ORIGINAL_AUDIT_VERDICT_MAP = C._audit_verdict_map
+    C._audit_verdict_map = lambda: {
+        url: _usable_verdict(url) for url in _TEST_VERDICT_URLS}
+
+
+def tearDownModule():
+    C._audit_verdict_map = _ORIGINAL_AUDIT_VERDICT_MAP
+
 def _src(summary, url="https://example.org/a", published=None, title="Report"):
     d = {"url": url, "title": title, "summary": summary}
     if published is not None: d["published"] = published
@@ -79,7 +101,7 @@ _MO_OUT = _out("<p>Transgender care policy: the Act took effect on 28 August 202
                + _QUOTE + " After the 13 January 2026 affirmance, counsel said they would appeal.</p>")
 _AUDIT_MO = json.dumps({"violations": [{"field": "summary", "quote": _QUOTE,
     "source_index": 0, "source_quote": "the Act took effect 28 August 2023",
-    "kind": "ordering_inverted"}]})
+    "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
 
 def _forced_env():
     return dict(FORCED_SUFFIX="cascade9", AUDIT_REQUIRED=True,
@@ -182,28 +204,41 @@ class TestParentContextAudit(unittest.TestCase):
                   "sources": [_src("Transgender national law text: effective 3 March 2020.")]}
         out = _out("<p>Transgender provincial rules took effect on 3 March 2020.</p>")
         pctx = CR.chronology_parent_context(parent)
-        lines, texts = C._chronology_inventory(child, pctx)
+        lines, texts, provenance = C._chronology_inventory(child, parent)
         self.assertTrue(any("parent context" in ln for ln in lines), lines)
         self.assertTrue(any("3 March 2020" in tx for tx in texts), texts)
+        self.assertEqual(texts[-1], pctx)
         self.assertEqual(CR.chronology_grounding_problems(out, child, pctx), [])
         audit_reply = json.dumps({"violations": [{
             "field": "summary",
             "quote": "Transgender provincial rules took effect on 3 March 2020.",
             "source_index": len(texts) - 1, "source_quote": "effective 3 March 2020",
-            "kind": "date_contradicts_source"}]})
+            "kind": "date_contradicts_source", "outcome": "finding",
+            "dossier_evidence_complete": True, "source_evidence_complete": True}]})
         costs, info = [], {}
         with _Provider([_stub(audit_reply)]) as pv:
-            vs = C.chronology_audit_violations(out, child, costs.append, info, pctx)
+            vs = C.chronology_audit_violations(
+                out, child, costs.append, info, pctx, parent_rec=parent)
         self.assertIn("3 March 2020", pv.calls[0]); self.assertIn("parent context", pv.calls[0])
         self.assertEqual(len(vs), 1); self.assertTrue(vs[0]["source_quote_verified"])
+        self.assertTrue(vs[0]["source_provenance_eligible"])
+        self.assertTrue(vs[0]["source_provenance_verified"])
+        self.assertTrue(vs[0]["blocking"])
         # regression: without parent_ctx the same quote cannot verify/block
-        bare_texts = C._chronology_inventory(child, "")[1]
+        _bare_lines, bare_texts, bare_provenance = C._chronology_inventory(child, "")
+        invalid = []
         unblocked = C._accept_chronology_audit(
-            [{"quote": "Transgender provincial rules took effect on 3 March 2020.",
-              "source_index": len(texts) - 1, "source_quote": "effective 3 March 2020",
-              "kind": "date_contradicts_source"}],
-            bare_texts, " ".join(out[k] for k in C.VISIBLE_FIELDS))
+            [{"field": "summary",
+              "quote": "Transgender provincial rules took effect on 3 March 2020.",
+              "source_index": 0, "source_quote": "effective 3 March 2020",
+              "kind": "date_contradicts_source", "outcome": "finding",
+              "dossier_evidence_complete": True, "source_evidence_complete": True}],
+            bare_texts, " ".join(out[k] for k in C.VISIBLE_FIELDS),
+            invalid_evidence=invalid, provenance=bare_provenance)
+        self.assertEqual(invalid, [])
+        self.assertFalse(unblocked[0]["source_quote_verified"])
         self.assertFalse(unblocked[0]["blocking"])
+
 
 class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
     def _run_country(self, audit_replies, rec=None, out=None):
@@ -228,7 +263,7 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
             "field": "summary",
             "quote": "Transgender care: the rule applied in 2024.",
             "source_index": 0, "source_quote": source_quote,
-            "kind": "date_contradicts_source"}]})
+            "kind": "date_contradicts_source", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": True}]})
 
     def _audit_entry(self, **overrides):
         entry = {
@@ -237,6 +272,9 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
             "source_index": 0,
             "source_quote": "the rule applied in 2023",
             "kind": "date_contradicts_source",
+            "outcome": "finding",
+            "dossier_evidence_complete": True,
+            "source_evidence_complete": True,
         }
         entry.update(overrides)
         return entry
@@ -356,7 +394,8 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
                     + "; the rule applied in 2023; policy records reviewed in 2024."),
                     name="Synthetic Country", iso3="SYN", rid="SYN9")
                 out = _out("<p>Transgender care: the rule applied in 2024.</p>")
-                reply = self._reply(self._audit_entry(source_quote=fragment))
+                reply = self._reply(self._audit_entry(
+                    source_quote=fragment, source_evidence_complete=False))
                 e, _total, writes, pv = self._run_country(
                     [reply, reply], rec=rec, out=out)
                 self.assertEqual(e["status"], "rejected")
@@ -367,7 +406,7 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
                                  "malformed_reply")
                 self.assertEqual(
                     e["chronology_audit"]["evidence_invalid"][0]["reasons"],
-                    ["source_quote_fragment"])
+                    ["source_evidence_incomplete"])
                 self.assertEqual(Decimal(e["chronology_audit_cost_usd"]),
                                  Decimal("0.002"))
 
@@ -383,7 +422,8 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
                 out = _out("<p>" + fragment
                            + ". Transgender care: the rule applied in 2024.</p>")
                 entry = self._audit_entry(
-                    quote=fragment, source_quote="the rule applied in 2023")
+                    quote=fragment, source_quote="the rule applied in 2023",
+                    dossier_evidence_complete=False)
                 reply = self._reply(entry)
                 e, _total, writes, pv = self._run_country(
                     [reply, reply], rec=rec, out=out)
@@ -393,7 +433,7 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
                 self.assertEqual(e["chronology_audit"]["attempts"], 2)
                 self.assertEqual(
                     e["chronology_audit"]["evidence_invalid"][0]["reasons"],
-                    ["dossier_quote_fragment"])
+                    ["dossier_evidence_incomplete"])
                 self.assertEqual(Decimal(e["chronology_audit_cost_usd"]),
                                  Decimal("0.002"))
 
@@ -404,7 +444,8 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
             + "; the court held on 3 March 2020; policy records reviewed in 2024."),
             name="Synthetic Country", iso3="SYN", rid="SYN9")
         out = _out("<p>Transgender care: the rule applied in 2024.</p>")
-        bad = self._reply(self._audit_entry(source_quote=fragment))
+        bad = self._reply(self._audit_entry(
+            source_quote=fragment, source_evidence_complete=False))
         e, _total, writes, pv = self._run_country(
             [bad, '{"violations": []}'], rec=rec, out=out)
         self.assertEqual(e["status"], "written")
@@ -433,7 +474,7 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
         # verbatim, so this specifically covers the non-short fragment case.
         reply = json.dumps({"violations": [{
             "field": "summary", "quote": _QUOTE, "source_index": 0,
-            "source_quote": "28 August 2023", "kind": "ordering_inverted"}]})
+            "source_quote": "28 August 2023", "kind": "ordering_inverted", "outcome": "finding", "dossier_evidence_complete": True, "source_evidence_complete": False}]})
         e, total, writes, pv = _run_admin1([
             _stub(json.dumps(_MO_OUT)), _stub(reply), _stub(reply)])
         self.assertEqual(e["status"], "rejected")
@@ -482,7 +523,8 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
                         [reason])
 
     def test_unsupported_date_residual_is_only_explicit_empty_string(self):
-        entry = self._audit_entry(kind="unsupported_date", source_quote="")
+        entry = self._audit_entry(kind="unsupported_date", source_quote="",
+                                   source_evidence_complete=False)
         e, _total, writes, pv = self._run_country([self._reply(entry)])
         self.assertEqual(e["status"], "written")
         self.assertEqual(len(writes), 1)
@@ -605,8 +647,9 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
 
         # The documented unsupported-date null/literal-empty residual remains
         # visible and nonblocking, rather than being rejected as mistyped.
-        residual = self._audit_entry(kind="unsupported_date", source_index=None,
-                                     source_quote="")
+        residual = self._audit_entry(
+            kind="unsupported_date", source_index=None, source_quote="",
+            source_evidence_complete=False)
         e, _total, writes, pv = self._run_country(
             [self._reply(residual)], rec=rec, out=out)
         self.assertEqual(e["status"], "written")
@@ -662,7 +705,9 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
         initial = self._audit_entry(source_quote="the rule applied in 2023")
         for fragment in fragments:
             with self.subTest(fragment=fragment):
-                bad = self._audit_entry(source_quote=fragment)
+                bad = self._audit_entry(
+                    source_quote=fragment,
+                    source_evidence_complete=(len(C._audit_norm(fragment)) < 8))
                 e, _total, writes, pv = self._run_country(
                     [self._reply(initial), json.dumps(out),
                      self._reply(bad), self._reply(bad)], rec=rec, out=out)
@@ -800,7 +845,7 @@ class TestFragmentaryEvidenceProcessRecord(unittest.TestCase):
         cases = (
             ("entry", "not an object", "entry_schema"),
             ("field", dict(valid, field="unknown"), "field_schema"),
-            ("quote", dict(valid, quote=""), "dossier_quote_schema"),
+            ("quote", dict(valid, quote=""), "dossier_quote_fragment"),
             ("kind", dict(valid, kind=None), "kind_schema"),
             ("unknown", dict(valid, kind="new_kind"), "unknown_kind"),
         )
