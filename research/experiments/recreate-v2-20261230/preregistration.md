@@ -351,6 +351,64 @@ meta/muse-ember-1.1 (high), mistral-5-flash (high, mistral-vibe). The
 Bulk workhorse: mistral-5-flash on mistral-vibe credits (low→high tiers).
 Costs/tokens must be logged per wave; unknown-cost honesty required.
 
+## Addendum E — Pilot staged-frame rules (2026-12-30, frame assembly)
+
+Fixes, before any paid rerate judging, the three frame-assembly blockers
+quantified in report 147 (assembler: `stage_v2.py`, $0, fail-closed;
+provenance written beside the staged files):
+
+1. **Seed scores.** Each staged record's `iterativeScore` is copied from
+   the V1 record for the same jurisdiction (`iterativeScore`, else `score`,
+   else fail closed), keyed by iso3 / rec_id. Seeds are used ONLY for
+   focal partner selection and the iterative update start; they never
+   enter any prompt (renderers exclude scores; `assert_user_text_clean`
+   flags score-shaped text). *Sensitivity correction:* the founding
+   design documents disagreed (report 14 §9 prescribed a uniform 0.5
+   neutral seed; the runner spec required seeded records). A uniform 0.5
+   seed was measured to degenerate partner selection to alphabetical
+   tie-break (every country focal pairs with the alphabetically-first
+   countries; 140 of 458 pairings dropped by the combined gate) and would
+   leave 26.2% residual seed weight (0.8^6) after 6 updates. Using
+   documented V1 seeds preserves partner spread; V1-seed dependence is
+   bounded to partner choice + prior and is disclosed here so any
+   equivalence claim can be discounted accordingly. (The scale-up
+   low-inventory comparison is unaffected: it compares V1 vs V2 packets
+   blind, it does not rerate from these seeds.)
+2. **Pilot scope.** The initial rerate pilot covers the 60 staged
+   countries + the 31 ADM1 whose parent country is staged (17 dossier +
+   14 estimated parent-anchor focals; 458 pairings at repeats=2). The
+   remaining 39 ADM1 (30 unstaged parents) are explicitly deferred —
+   no parent scaffolding is staged from V1 prose, and no ADM1 dossier
+   is silently dropped: they remain in the frame as `blocked` with
+   reason recorded. Scale-up stages parents only from fresh V2 research.
+3. **`estimated` flag** for ADM1 comes from the task kind
+   (`adm1-inherited` => estimated/parent-anchor; `adm1-dossier` =>
+   dossier focal), not from the V1 flag. This matches how the records
+   were actually researched in the fresh lanes.
+4. **Blind optional fields.** Country records OMIT `blindTangential` /
+   `blindLocalsOnly` / `blindOutOfScope` (renderer-supported absence was
+   proven: verbatim dossier sections are unblinded working text — 54/60
+   leak the own name — and the country renderer does not neutralize).
+   ADM1 records populate them from the dossier sections, stored
+   harness-neutralized — i.e. exactly what the ADM1 renderer emits
+   (the renderer applies the same transform; neutralize is idempotent
+   on its own output, verified 0 residual leaks). No gate is weakened:
+   verbatim section text that the country path cannot carry is excluded
+   at the field level, never regex-laundered into prompts.
+5. **Cross-dossier generic mentions.** In country `blindSummary` /
+   `blindSourceSummaries`, plain identity terms of OTHER staged
+   countries (e.g. "North American…", a Schengen list naming Iceland)
+   are replaced with "a neighbouring jurisdiction" (the V1
+   `blind_rewrite.py` placeholder standard). Own-country terms are
+   never touched by this rule. Rationale: the combined-gate collision
+   is a *third-party* mention tripping another record's term set; the
+   fix is at assembly, the gate itself is unchanged. Measured effect:
+   8 records genericized; combined dry-run goes from 436/458 scheduled
+   (ASM+ISL excluded) to 458/458, predicted exit 0.
+
+No paid calls are authorized by this amendment; the paid rerate pilot
+still requires explicit authorization and Addendum D caps.
+
 ## Addendum D — Cost caps filled (2026-12-30)
 
 Section 7 placeholder filled with approved caps (see section 7 above): smoke
