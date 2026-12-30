@@ -1,0 +1,27 @@
+# V2 recreation - Python dependencies.
+# Mirrors .github/workflows/validate.yml, which installs exactly:
+#     pip install --quiet shapely pytest
+# (CI pins CPython 3.12 via actions/setup-python; this host runs Python 3.14.10
+# with shapely 2.1.2 and pytest 9.1.1 installed.)
+
+# Runtime dependency - the only third-party import in the tools/ boundary code
+# (merge_adm0.py, promote_units.py, postfix_simplified.py, repair_boundaries.py,
+# build_island_flags.py, finalize_boundaries.py). shapely>=2.0 is REQUIRED:
+# merge_adm0.py relies on shapely-2 STRtree.query index semantics. The <3 upper
+# bound guards against unreviewed major-version API changes; the installed env
+# version is 2.1.2.
+shapely>=2.0,<3
+
+# Test/CI dependency - NOT imported by any runtime tool. Required by
+# .github/workflows/validate.yml: the CASCADE gate regression steps run
+# "python3 -m pytest" and setup-python's CPython does not inherit the runner
+# image's preinstalled pytest, so CI installs it explicitly. Listed here (per
+# the V2 task spec, which asks to mirror what CI installs) so a local
+# "pip install -r requirements-v2.txt" reproduces the CI environment.
+# Installed env version: 9.1.1.
+pytest>=8,<10
+
+# Optional, deliberately NOT pinned: PyMuPDF (tools/review_link.py PDF-text
+# fallback only; pdftotext from poppler-utils is preferred). System packages
+# (not pip): curl, poppler-utils (pdftotext), git; node only for the CI
+# JavaScript syntax check.
