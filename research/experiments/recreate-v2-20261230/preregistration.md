@@ -236,7 +236,33 @@ Systemic pattern (same defect class in > 5% of sample) -> stop rule, never point
 fixes. Escalate to the user only for ground-truth amendments or
 product-altering decisions; otherwise the orchestrator decides and documents.
 
-## 7. Cost envelope (placeholder — TO BE FILLED/CLOSED AT COMMIT)
+## 7. Cost envelope — FILLED 2026-12-30 (parent amendment; see Addendum D)
+
+Approved caps (hard stops, Decimal-accounted; unknown charge = stop):
+
+- Smoke/probe lane (transport verification, any model): max $5.00 cumulative.
+- Rerate wave (rerate_v2.py --max-usd, per invocation): pilot fixture frame
+  (112 pairings) cap $2.00; scale-wave invocations sized per wave manifest
+  (formula below) with cumulative rerate spend cap $150.
+- Research waves (pi-subagent dispatch on mistral-vibe credits): no OpenRouter
+  spend; per-wave logging of model/turns/tokens required in the wave report.
+- Evaluation harness judging (~4,500-5,500 calls): cap $60 on OpenRouter
+  fallback; mistral-vibe lanes charged against credits, logged, no cash cap
+  beyond the $300/mo credit budget.
+- Per-call sanity bound: any single call reporting > $0.50 cost is flagged as
+  anomalous and stops its wave for parent review (historical max observed
+  $0.0192; historical mean $0.0041-$0.0061 across 16 rerate aggregates,
+  n=1239-8046 each; worst single-wave total $37.02 at n=8046).
+
+Wave sizing formula: expected calls x $0.006 (conservative mean) x 3 headroom,
+rounded up to the next whole dollar, never below $2. Example: 112 pairings ->
+$2.02 -> cap $3.00 recommended; whole-frame 60-country+70-ADM1 rerate at
+~4,000-8,000 calls -> $72-$144 expected, inside the $150 cumulative cap.
+
+Historical basis (from protocol section 10 ranges, now measured): the ranges
+above replace the placeholder ranges as the operative envelope. The placeholder
+text is retained below for provenance.
+
 
 From protocol section 10 (ranges from data, not precise costs):
 
@@ -250,9 +276,8 @@ From protocol section 10 (ranges from data, not precise costs):
   3k (measurement_manifest.json); fixed model set across all comparison arms
   (A/B anchor battery mandatory — protocol Finding F4/C2).
 
-**[PLACEHOLDER] Parent: insert the approved budget cap and per-lane cost caps
-here at commit time, before any paid lane runs. No paid lane may start while
-this placeholder is unfilled.**
+_(Superseded 2026-12-30 by the filled envelope above and Addendum D; retained
+ranges above are provenance only. No paid lane may start outside the filled caps.)_
 
 ## 8. Artifact layout
 
@@ -325,3 +350,14 @@ meta/muse-ember-1.1 (high), mistral-5-flash (high, mistral-vibe). The
 `mistral/` endpoint path returned garbled replies in probe P06 and is excluded.
 Bulk workhorse: mistral-5-flash on mistral-vibe credits (low→high tiers).
 Costs/tokens must be logged per wave; unknown-cost honesty required.
+
+## Addendum D — Cost caps filled (2026-12-30)
+
+Section 7 placeholder filled with approved caps (see section 7 above): smoke
+$5 cumulative; rerate pilot $2/invocation with $3 recommended headroom, scale
+waves formula-sized under a $150 cumulative rerate cap; OpenRouter evaluation
+fallback cap $60; per-call anomaly stop > $0.50. Basis: 16 archived rerate
+aggregates (means $0.0041-$0.0061/call, max $0.0192, worst wave $37.02 at
+n=8046). No paid lane may exceed these caps; exceeding a cap triggers SR7
+review (redesign lane architecture), never silent truncation. This amendment
+is dated and committed before any scale judging, per section 9 commitment 3.
