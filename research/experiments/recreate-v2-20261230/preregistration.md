@@ -409,6 +409,47 @@ provenance written beside the staged files):
 No paid calls are authorized by this amendment; the paid rerate pilot
 still requires explicit authorization and Addendum D caps.
 
+## Addendum F — Full-frame scope extension (2026-12-31, report 179)
+
+Extends Addendum E.2 (pilot scope) to the full staged frame, using only
+fresh V2 research for the additional parents — no V1 prose is staged as
+parent scaffolding (firewall unchanged):
+
+1. **Scope.** The 30 previously unstaged parent countries were researched
+   from scratch (waves 45-52, reports 149-178; each lane parent-verified
+   10/10 gates). The extended frame carries 160 records (90 countries +
+   70 ADM1); all 39 ADM1 deferred under Addendum E.2 now render with
+   their fresh parents staged (report-147 gate semantics replicated;
+   31 previously-ok ADM1 recomputed and verified identical before carry).
+2. **Staging.** The committed `stage_v2.py` assembler was run unmodified
+   (a scratch copy differing only in its `BASE` constant, diff-verified)
+   against an extended manifest+frame: 90 countries + 70 ADM1 (40 dossier
+   + 30 estimated), 0 errors. Seeds, `estimated`, blind-field and
+   genericization rules are exactly Addendum E.1/E.3/E.4/E.5; under the
+   90-country term union, 3 of the 60 pilot countries (BEL, CPV, MOZ)
+   gained further genericizations (115 placeholder insertions total vs
+   the pilot's 51).
+3. **Readiness.** `focal_v2.py` (run-date 20261231, seed 20261230,
+   repeats=2) emits 748 pairings over 160 focals; `rerate_v2.py
+   --dry-run` on the staged set is clean (748/748 scheduled, excluded={},
+   predicted_uncovered=[], predicted_exit_code=0).
+4. **One documented lane patch.** Assembling the full set surfaced a
+   fail-closed stage-gate hit in one ADM1 lane dossier
+   (adm1 19177384B38635755405886): the harness leak pattern
+   `scores? ... \d+\.\d+` matches the phrase "score driver" within 40
+   chars of the statute number "Ley 26.618". The dossier prose was
+   reworded "score driver(s)" -> "assessment driver(s)" (no evidence
+   changed; the renderer already rewrites "national score" -> "national
+   assessment"); the lane checker was re-run independently afterwards
+   (10/10 PASS, rc=0). No gate was weakened.
+5. **Cost decision still open.** 748 calls at the pre-registered
+   ~$0.006/call ≈ $4.49 exceeds the Addendum D per-invocation band
+   ($2 + $3 headroom). This amendment does NOT raise any cap and does
+   NOT authorize paid calls: before any paid run on the full frame, the
+   invocation scope (focal subset) or the cap must be explicitly decided
+   and recorded. `OPENROUTER_KEY` provisioning (env-only) is likewise
+   still required.
+
 ## Addendum D — Cost caps filled (2026-12-30)
 
 Section 7 placeholder filled with approved caps (see section 7 above): smoke
