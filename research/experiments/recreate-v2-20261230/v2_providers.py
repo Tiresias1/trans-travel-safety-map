@@ -160,18 +160,23 @@ LANES: Tuple[Lane, ...] = (
     Lane(
         lane_id="deepseek-v4.1-flash-1214-high",
         provider_route="openrouter",
-        model="deepseek-compactor/deepseek/deepseek-v4.1-flash-1214",
+        model="deepseek/deepseek-v4.1-flash-1214",
         thinking_allowed=("high",),
         status="verified",
         notes=(
             "Probe P04 WORKED as dispatched via pi-subagent with endpoint "
-            "prefix 'deepseek-compactor'. AGENTS.md lists the same model "
-            "under the 'openrouter/' endpoint prefix as "
-            "openrouter/deepseek/deepseek-v4.1-flash-1214. Legacy repo code "
-            "pins deepseek/deepseek-v4.1-flash-1017 (provider_models.py) -- "
-            "V2 pins -1214. UNKNOWN: whether 'deepseek-compactor/...' is a "
-            "valid raw openrouter.ai id; the raw-OpenRouter -1214 id is "
-            "UNVERIFIED pending a paid probe. Key: OPENROUTER_KEY env only."),
+            "prefix 'deepseek-compactor' (model string "
+            "'deepseek-compactor/deepseek/deepseek-v4.1-flash-1214'). "
+            "Paid raw-OpenRouter probes 2026-12-31 (Addendum G): the "
+            "compactor-prefixed id returns HTTP 400 'not a valid model "
+            "ID' on openrouter.ai; the raw id "
+            "'deepseek/deepseek-v4.1-flash-1214' WORKED at effort=high "
+            "(connectivity + full-format rating probe, sane cost/tokens). "
+            "The lane therefore pins the raw openrouter.ai id (the same "
+            "underlying model); the pi-subagent dispatch string keeps its "
+            "prefix (see parse_dispatched_model). Legacy repo code pins "
+            "deepseek/deepseek-v4.1-flash-1017 (provider_models.py) -- "
+            "V2 pins -1214. Key: OPENROUTER_KEY env only."),
     ),
     Lane(
         lane_id="meta-muse-ember-1.1-high",

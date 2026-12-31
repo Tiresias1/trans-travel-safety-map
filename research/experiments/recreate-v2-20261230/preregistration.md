@@ -450,6 +450,37 @@ parent scaffolding (firewall unchanged):
    and recorded. `OPENROUTER_KEY` provisioning (env-only) is likewise
    still required.
 
+## Addendum G — Paid rerate authorization + lane-id correction (2026-12-31)
+
+Records the user's explicit spend authorization (2026-12-31) and a
+lane-pin correction measured before any wave call:
+
+1. **Authorization.** The bounded paid rerate pilot on the Addendum F
+   full frame (90 countries + 70 ADM1, 748 pairings) is authorized with
+   an invocation cap of **$5.00** (`--max-usd 5.00`: the Addendum D
+   $2 + $3 headroom band). The runner checks the cap before each call
+   (pre-call check; spend can exceed by at most one call) and every
+   call's charge is validated ($0 < cost <= $1.00 plausible bound);
+   unknown/implausible charges stop the wave immediately with nothing
+   booked. Expected total at the pre-registered ~$0.006/call is
+   ~$4.49. No carry-over to other waves is authorized by this addendum.
+2. **Lane.** Single lane `deepseek-v4.1-flash-1214-high`. Paid probes
+   (2026-12-31, ~$0.0001 total) proved the registry's
+   `deepseek-compactor/...` model string is NOT a valid raw
+   openrouter.ai id (HTTP 400), while `deepseek/deepseek-v4.1-flash-1214`
+   at effort=high works (connectivity + full-format rating probes). The
+   lane pin is corrected to the raw id (same underlying model; the
+   pi-subagent dispatch string is unchanged). No silent substitution:
+   the mistral-vibe lanes remain MCP-bridge-only and the excluded
+   mistral/ lane stays excluded.
+3. **Credential.** `OPENROUTER_KEY` env only, extracted by the user-
+   provided pipeline directly into the runner's environment; the key
+   value never enters any transcript, file, or log. Missing credential
+   fails closed before any network I/O.
+4. **No retries.** Each pairing gets exactly one attempt; failures are
+   recorded honestly (transport_failure / rejected / stopped_*) and
+   leave the focal uncovered rather than being retried or patched.
+
 ## Addendum D — Cost caps filled (2026-12-30)
 
 Section 7 placeholder filled with approved caps (see section 7 above): smoke

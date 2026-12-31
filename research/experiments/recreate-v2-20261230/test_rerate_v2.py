@@ -602,7 +602,7 @@ def test_single_lane_no_substitution(tmp_path):
     assert rc == 0
     assert {c["lane_id"] for c in fake.calls} == \
         {"deepseek-v4.1-flash-1214-high"}
-    assert all(c["model"] == "deepseek-compactor/deepseek/deepseek-v4.1-flash-1214"
+    assert all(c["model"] == "deepseek/deepseek-v4.1-flash-1214"
                for c in fake.calls)
 
 

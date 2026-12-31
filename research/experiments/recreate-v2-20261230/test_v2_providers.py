@@ -90,8 +90,7 @@ class TestRegistry(unittest.TestCase):
         self.assertEqual(VP.get_lane("mistral-vibe-nano-high").model,
                          "mistral-vibe/mistral-5-nano")
         self.assertEqual(VP.get_lane("deepseek-v4.1-flash-1214-high").model,
-                         "deepseek-compactor/deepseek/"
-                         "deepseek-v4.1-flash-1214")
+                         "deepseek/deepseek-v4.1-flash-1214")
         self.assertEqual(VP.get_lane("meta-muse-ember-1.1-high").model,
                          "meta/muse-ember-1.1")
         self.assertEqual(VP.get_lane("mistral-endpoint-flash-high").model,
@@ -267,6 +266,9 @@ class TestEffortSuffixParsing(unittest.TestCase):
             "deepseek-compactor/deepseek/deepseek-v4.1-flash-1214:high":
                 ("deepseek-compactor/deepseek/deepseek-v4.1-flash-1214",
                  "high"),
+            # raw openrouter.ai id (Addendum G pin for the openrouter route)
+            "deepseek/deepseek-v4.1-flash-1214:high":
+                ("deepseek/deepseek-v4.1-flash-1214", "high"),
             "meta/muse-ember-1.1:high": ("meta/muse-ember-1.1", "high"),
             "mistral/mistral-5-flash:high":
                 ("mistral/mistral-5-flash", "high"),
