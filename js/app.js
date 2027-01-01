@@ -3,7 +3,9 @@ const TERRITORY_PARENT_NAMES = {"ASM":"the United States","GUM":"the United Stat
 /* Trans Travel Safety Map — app.js
  * - Leaflet map with two choropleth layers (countries, admin divisions)
  * - Continuous colour gradient: dark red (0.0) → band centre colours → light blue (1.0)
- * - Click popup: score (2 dp), international rank, risk text, sources
+ * - Click popup: V1 entry (score, rank, risk text, sources) beside the V2 entry
+ * - The V1/V2 selector picks which scores colour the map; V2 never falls back
+ *   to V1 data
  */
 
 (async function () {
@@ -19,6 +21,10 @@ const TERRITORY_PARENT_NAMES = {"ASM":"the United States","GUM":"the United Stat
     admin1: "data/admin1.json?v=20261130u",
   };
   const META_FILE = "data/meta.json?v=20261107a";
+  // built by tools/build_v2_data.py; fetched no-cache so a rebuild with new scores shows
+  const V2_FILE = "data/v2.json";
+  const NO_DATA_COLOUR = "#999999";
+  const V2_UNRATED_COLOUR = "#b7a6d9";
 
   /* ---------- gradient ---------- */
   // Anchor points from PLAN.md §5.1: piecewise-linear RGB interpolation.
@@ -64,7 +70,10 @@ const TERRITORY_PARENT_NAMES = {"ASM":"the United States","GUM":"the United Stat
   let meta = {};
   let countryData = {};
   let admin1Data = {};
-  let mode = location.hash.replace(/^#?view=/, "") === "admin1" ? "admin1" : "countries";
+  let v2Data = { countries: {}, admin1: {} };
+  const hashParams = new URLSearchParams(location.hash.slice(1));
+  let mode = hashParams.get("view") === "admin1" ? "admin1" : "countries";
+  let scoreVersion = hashParams.get("scores") === "v2" ? "v2" : "v1";
   let layers = {};        // mode -> L.GeoJSON
   let dotLayers = {};     // mode -> L.LayerGroup of markers for tiny features
   const loadedBoundaries = new Set();
@@ -124,6 +133,7 @@ const TERRITORY_PARENT_NAMES = {"ASM":"the United States","GUM":"the United Stat
     const d = await getJSON(DATA_FILES[modeKey]);
     if (modeKey === "countries") countryData = d; else admin1Data = d;
     loadedData.add(modeKey);
+    if (modeKey === "admin1") applyModelComposite();
     setLoading(null);
   }
 
@@ -135,19 +145,35 @@ const TERRITORY_PARENT_NAMES = {"ASM":"the United States","GUM":"the United Stat
     return admin1Data[props.shapeID] || null;
   }
 
-  function styleFeature(feature) {
-    const rec = recordFor(mode, feature.properties) ||
-      (mode === "admin1" && countryData[feature.properties.iso3]);
-    let fill = [0x99, 0x99, 0x99]; // no data
-    if (rec && typeof rec.score === "number") {
-      // exact gradient colour (band centre colour comes from anchors)
-      fill = GRADIENT_ANCHORS[0][1]; // placeholder replaced below
+  function v2RecordFor(modeKey, props) {
+    return v2Data[modeKey][modeKey === "countries" ? props.iso3 : props.shapeID] || null;
+  }
+
+  /* What the map shows for a feature under the selected score version:
+   * fill colour, tooltip text, and whether a tiny feature gets a dot. */
+  function shownFor(modeKey, props) {
+    if (scoreVersion === "v2") {
+      const rec = v2RecordFor(modeKey, props);
+      if (!rec) return { colour: NO_DATA_COLOUR, text: "not yet in V2", dot: false };
+      const est = rec.estimated ? " (estimated from parent framework)" : "";
+      if (typeof rec.score !== "number")
+        return { colour: V2_UNRATED_COLOUR, text: "V2 not yet rated" + est, dot: true };
+      return { colour: gradientColour(rec.score), text: `V2 ${rec.score.toFixed(2)} ${bandLabel(rec.score)}${est}`, dot: true };
     }
-    // compute gradient colour directly
-    let color = "#999999";
-    if (rec && typeof rec.score === "number") color = gradientColour(rec.score);
+    const rec = recordFor(modeKey, props) ||
+      (modeKey === "admin1" && countryData[props.iso3]);
+    if (!rec || typeof rec.score !== "number") return { colour: NO_DATA_COLOUR, text: "", dot: false };
+    return { colour: gradientColour(rec.score), text: `${rec.score.toFixed(2)} ${bandLabel(rec.score)}`, dot: true };
+  }
+
+  function tooltipText(modeKey, props) {
+    const { text } = shownFor(modeKey, props);
+    return `${props.name || "?"}${text ? " — " + text : ""}`;
+  }
+
+  function styleFeature(feature) {
     return {
-      fillColor: color,
+      fillColor: shownFor(mode, feature.properties).colour,
       fillOpacity: 0.75,
       weight: 1,
       color: "rgba(0,0,0,0.5)",
@@ -252,10 +278,83 @@ const TERRITORY_PARENT_NAMES = {"ASM":"the United States","GUM":"the United Stat
       ${summary}${outscope}${sources}`;
   }
 
-  function openPopupAt(modeKey, feature, rec, latlng) {
-    const popup = L.popup({ maxWidth: 420, maxHeight: 520 })
+  /* ---------- V2 entry ---------- */
+  function inlineMarkdown(text) {
+    return esc(text)
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  }
+
+  // the subset of Markdown the research dossiers use: headings, bullets, tables
+  function markdownHTML(markdown) {
+    return String(markdown).split(/\n\s*\n|\n(?=#)/).map(block => {
+      const heading = block.match(/^#{2,6}\s+(.*)/);
+      if (heading) {
+        const rest = block.slice(heading[0].length).trim();
+        return `<h4>${inlineMarkdown(heading[1])}</h4>${rest ? markdownHTML(rest) : ""}`;
+      }
+      if (/^\s*\|/.test(block)) return `<pre>${esc(block)}</pre>`;
+      if (/^\s*[-*]\s/.test(block))
+        return `<ul>${block.split(/\n(?=\s*[-*]\s)/).map(li => `<li>${inlineMarkdown(li.replace(/^\s*[-*]\s+/, ""))}</li>`).join("")}</ul>`;
+      return `<p>${inlineMarkdown(block)}</p>`;
+    }).join("");
+  }
+
+  function detailsHTML(title, body) {
+    return body ? `<div class="popup-sources"><details><summary>${title}</summary>${body}</details></div>` : "";
+  }
+
+  function v2PopupHTML(modeKey, props) {
+    const rec = v2RecordFor(modeKey, props);
+    const name = esc((rec && rec.name) || props.name || "Unknown");
+    const parentName = modeKey === "admin1" && countryData[props.iso3] ? countryData[props.iso3].name : "";
+    const sub = parentName ? `<p class="popup-sub">${esc(parentName)}</p>` : "";
+    if (!rec) {
+      const parentNote = modeKey === "admin1" && v2Data.countries[props.iso3]
+        ? `<p class="muted">${esc(parentName)} has a V2 country entry (see the Countries view); it is not applied to this division.</p>`
+        : "";
+      return `<div class="popup-name">${name}</div>${sub}<p class="muted">Not yet in V2.</p>${parentNote}`;
+    }
+    const estimated = rec.estimated
+      ? `<p class="popup-estimated">Estimated: this division was researched on the V2 "inherited" track, which relies on the national framework of ${esc(parentName || "the parent country")}.</p>`
+      : "";
+    const score = typeof rec.score === "number"
+      ? `<p class="popup-score">${rec.score.toFixed(2)}</p>
+         <div class="popup-band"><i style="background:${gradientColour(rec.score)}"></i>${bandLabel(rec.score)}</div>
+         <p class="popup-rank">V2 re-rating, n = ${esc(rec.n)} ratings</p>`
+      : `<div class="popup-band"><i style="background:${V2_UNRATED_COLOUR}"></i>Not yet rated</div>`;
+    const blinded = rec.summaryBlinded ? `<p class="muted">Only the blinded summary is available.</p>` : "";
+    const entryBorder = rec.entryBorder.map(c =>
+      `<p><strong>${esc(c.topic)}</strong>${c.status ? ` <em>(${esc(c.status)})</em>` : ""}: ${inlineMarkdown(c.finding)}</p>`).join("");
+    const contradictions = rec.contradictions.map(c => `<li>${inlineMarkdown(c)}</li>`).join("");
+    // numbered so that the [S1], [S2]… markers in the text can be looked up
+    const sources = rec.sources.map(s =>
+      `<li><a href="${esc(/^https?:/i.test(s.url) ? s.url : "#")}" target="_blank" rel="noopener">${esc(s.url.replace(/^https?:\/\//, "").slice(0, 70))}</a>${s.summary ? `<div class="src-note">${esc(s.summary)}</div>` : ""}</li>`).join("");
+    return `
+      <div class="popup-name">${name}</div>${sub}${estimated}${score}${blinded}
+      <div class="popup-text">${markdownHTML(rec.summary)}</div>
+      ${detailsHTML("Entry and border checklist", entryBorder)}
+      ${detailsHTML(`Conflicting evidence (${rec.contradictions.length})`, contradictions && `<ul>${contradictions}</ul>`)}
+      ${detailsHTML("Locals-only", rec.localsOnly && markdownHTML(rec.localsOnly))}
+      ${detailsHTML("Tangential", rec.tangential && markdownHTML(rec.tangential))}
+      ${detailsHTML("Out of scope notes", rec.outOfScope && markdownHTML(rec.outOfScope))}
+      ${detailsHTML(`Sources (${rec.sources.length})`, sources && `<ol>${sources}</ol>`)}`;
+  }
+
+  function comparisonHTML(modeKey, feature) {
+    return `<div class="compare">
+      <section><div class="compare-version">V1</div>${popupHTML(modeKey, feature, recordFor(modeKey, feature.properties))}</section>
+      <section><div class="compare-version">V2 (from scratch)</div>${v2PopupHTML(modeKey, feature.properties)}</section>
+    </div>`;
+  }
+
+  function openPopupAt(modeKey, feature, latlng) {
+    const size = map.getSize();
+    const width = Math.min(960, size.x - 56);
+    const popup = L.popup({ minWidth: width, maxWidth: width, maxHeight: Math.max(200, size.y - 70) })
       .setLatLng(latlng)
-      .setContent(popupHTML(modeKey, feature, rec))
+      .setContent(comparisonHTML(modeKey, feature))
       .openOn(map);
     // keep the whole popup (and its close button) inside the map: shift the
     // anchor down/up when the popup would overflow the container edges
@@ -282,16 +381,8 @@ const TERRITORY_PARENT_NAMES = {"ASM":"the United States","GUM":"the United Stat
       style: styleFeature,
       onEachFeature: (feature, layer) => {
         const props = feature.properties;
-        layer.bindTooltip(() => {
-          const rec = recordFor(modeKey, props) ||
-            (modeKey === "admin1" && countryData[props.iso3]);
-          const s = rec && typeof rec.score === "number" ? ` — ${rec.score.toFixed(2)} ${bandLabel(rec.score)}` : "";
-          return `${props.name || "?"}${s}`;
-        }, { sticky: true, className: "score-tooltip" });
-        layer.on("click", () => {
-          const rec = recordFor(modeKey, props);
-          openPopupAt(modeKey, feature, rec, layer.getBounds().getCenter());
-        });
+        layer.bindTooltip(() => tooltipText(modeKey, props), { sticky: true, className: "score-tooltip" });
+        layer.on("click", () => openPopupAt(modeKey, feature, layer.getBounds().getCenter()));
       },
     });
   }
@@ -378,23 +469,19 @@ const SMALL2 = 120 * zFactor;      // px²-squared-diagonal threshold (~11px dia
         }
         if (!isolated) return;
       }
-      const rec = recordFor(mode, props) ||
-        (mode === "admin1" && countryData[props.iso3]);
-      if (!rec || typeof rec.score !== "number") return;
+      const shown = shownFor(mode, props);
+      if (!shown.dot) return;
       const center = s.c;
       const dot = L.circleMarker(center, {
         radius,
-        fillColor: gradientColour(rec.score),
+        fillColor: shown.colour,
         fillOpacity: 1,
         weight: 1,
         color: "rgba(255,255,255,0.85)",
         interactive: true,
       });
-      dot.bindTooltip(() => {
-        const t = ` — ${rec.score.toFixed(2)} ${bandLabel(rec.score)}`;
-        return `${props.name || "?"}${t}`;
-      }, { sticky: true, className: "score-tooltip" });
-      dot.on("click", () => openPopupAt(mode, f.feature, rec, center));
+      dot.bindTooltip(() => tooltipText(mode, props), { sticky: true, className: "score-tooltip" });
+      dot.on("click", () => openPopupAt(mode, f.feature, center));
       dotLayers[mode].addLayer(dot);
     });
   }
@@ -408,7 +495,6 @@ const SMALL2 = 120 * zFactor;      // px²-squared-diagonal threshold (~11px dia
     loadedBoundaries.add(modeKey);
     await ensureData(modeKey);
     if (modeKey === "countries") await ensureData("admin1"); // for parent names/inherit
-    if (modeKey === "admin1") applyModelComposite();
     layers[modeKey] = buildLayer(modeKey, geo);
     setLoading(null);
   }
@@ -430,15 +516,40 @@ const SMALL2 = 120 * zFactor;      // px²-squared-diagonal threshold (~11px dia
       if (map.hasLayer(layers[k])) map.removeLayer(layers[k]);
     }
     layers[mode].addTo(map);
-    layers[mode].setStyle(styleFeature);
     for (const k of Object.keys(dotLayers)) if (dotLayers[k]) map.removeLayer(dotLayers[k]);
-    updateDots();
+    redraw();
     document.getElementById("btnCountries").classList.toggle("active", mode === "countries");
     document.getElementById("btnAdmin1").classList.toggle("active", mode === "admin1");
     document.getElementById("btnCountries").setAttribute("aria-selected", mode === "countries");
     document.getElementById("btnAdmin1").setAttribute("aria-selected", mode === "admin1");
-    history.replaceState(null, "", mode === "admin1" ? "#view=admin1" : "#view=countries");
+    writeHash();
   }
+
+  function writeHash() {
+    history.replaceState(null, "", `#view=${mode}&scores=${scoreVersion}`);
+  }
+
+  function redraw() {
+    layers[mode].setStyle(styleFeature);
+    updateDots();
+  }
+
+  function setScoreVersion(version) {
+    scoreVersion = version;
+    for (const [v, id] of [["v1", "btnV1"], ["v2", "btnV2"]]) {
+      const btn = document.getElementById(id);
+      btn.classList.toggle("active", v === version);
+      btn.setAttribute("aria-selected", v === version);
+    }
+    document.getElementById("legendNoData").textContent = version === "v2" ? "Not yet in V2" : "No data";
+    document.getElementById("legendUnrated").hidden = version !== "v2";
+    map.closePopup();
+    if (layers[mode]) redraw();
+    writeHash();
+  }
+
+  document.getElementById("btnV1").addEventListener("click", () => setScoreVersion("v1"));
+  document.getElementById("btnV2").addEventListener("click", () => setScoreVersion("v2"));
 
   document.getElementById("btnCountries").addEventListener("click", () => setMode("countries"));
   document.getElementById("btnAdmin1").addEventListener("click", () => setMode("admin1"));
@@ -485,15 +596,93 @@ const SMALL2 = 120 * zFactor;      // px²-squared-diagonal threshold (~11px dia
         }
       }
     }
-    if (layers.admin1) {
-      layers.admin1.setStyle(styleFeature);
-      updateDots();
-    }
   }
   document.querySelectorAll(".modelBox").forEach(el =>
-    el.addEventListener("change", applyModelComposite));
+    el.addEventListener("change", () => { applyModelComposite(); if (layers[mode]) redraw(); }));
 
 
+
+  /* the legend (and on narrow screens the zoom buttons) would cover a wide popup */
+  function setPopupOpen(open) {
+    document.getElementById("legend").hidden = open;
+    map.getContainer().classList.toggle("popup-open", open);
+  }
+  map.on("popupopen", () => setPopupOpen(true));
+  map.on("popupclose", () => setPopupOpen(false));
+
+  /* ---------- V1 / V2 score differences ---------- */
+  const diffDialog = document.getElementById("diffDialog");
+  let diffSort = { key: "gap", descending: true };
+
+  function diffRows() {
+    const v1Data = { countries: countryData, admin1: admin1Data };
+    const rows = [];
+    for (const level of ["countries", "admin1"]) {
+      for (const [id, rec] of Object.entries(v2Data[level])) {
+        const old = v1Data[level][id];
+        if (typeof rec.score !== "number" || !old || typeof old.score !== "number") continue;
+        const parent = level === "admin1" && countryData[rec.iso3] ? `, ${countryData[rec.iso3].name}` : "";
+        rows.push({
+          level, id, place: rec.name + parent,
+          kind: level === "countries" ? "Country" : rec.estimated ? "Division (estimated)" : "Division",
+          v1: old.score, v2: rec.score, diff: rec.score - old.score,
+          gap: Math.abs(rec.score - old.score), n: rec.n,
+        });
+      }
+    }
+    return rows;
+  }
+
+  function renderDiffs() {
+    const columns = [
+      ["place", "Place"], ["kind", "Level"], ["v1", "V1 score (0–1)"], ["v2", "V2 score (0–1)"],
+      ["diff", "V2 − V1 (score points)"], ["gap", "Size of gap (score points)"], ["n", "V2 ratings (n)"],
+    ];
+    const { key, descending } = diffSort;
+    const rows = diffRows().sort((a, b) =>
+      (typeof a[key] === "string" ? a[key].localeCompare(b[key]) : a[key] - b[key]) * (descending ? -1 : 1));
+    const total = Object.keys(v2Data.countries).length + Object.keys(v2Data.admin1).length;
+    const cell = (row, k) => ["v1", "v2", "gap"].includes(k) ? row[k].toFixed(2)
+      : k === "diff" ? (row[k] > 0 ? "+" : "") + row[k].toFixed(2) : esc(row[k]);
+    document.getElementById("diffContent").innerHTML = `
+      <p>${rows.length} of ${total} V2 places are rated. A positive difference means V2 rates the place safer than V1.
+      Click a column to sort, or a place to open it.</p>
+      <div class="diffScroll"><table>
+        <tr>${columns.map(([k, label]) => `<th data-key="${k}">${label}${k === key ? (descending ? " ▼" : " ▲") : ""}</th>`).join("")}</tr>
+        ${rows.map(r => `<tr>${columns.map(([k]) => `<td>${k === "place"
+          ? `<button type="button" class="linkBtn" data-level="${r.level}" data-id="${esc(r.id)}">${cell(r, k)}</button>`
+          : cell(r, k)}</td>`).join("")}</tr>`).join("")}
+      </table></div>`;
+  }
+
+  async function openPlace(level, id) {
+    diffDialog.close();
+    await setMode(level);
+    const idProp = level === "countries" ? "iso3" : "shapeID";
+    const layer = layers[level].getLayers().find(l => l.feature.properties[idProp] === id);
+    if (!layer) return;
+    const center = layer.getBounds().getCenter();
+    map.setView(center, 4, { animate: false });
+    openPopupAt(level, layer.feature, center);
+  }
+
+  document.getElementById("btnDiffs").addEventListener("click", async () => {
+    await ensureData("admin1");
+    renderDiffs();
+    diffDialog.showModal();
+  });
+  document.getElementById("diffClose").addEventListener("click", () => diffDialog.close());
+  document.getElementById("diffContent").addEventListener("click", (event) => {
+    const header = event.target.closest("th");
+    const place = event.target.closest("button[data-id]");
+    if (header) {
+      const key = header.dataset.key;
+      diffSort = { key, descending: diffSort.key === key ? !diffSort.descending : !["place", "kind"].includes(key) };
+      renderDiffs();
+    } else if (place) {
+      openPlace(place.dataset.level, place.dataset.id);
+    }
+  });
 
   /* ---------- legend ---------- */
   function drawLegendBar() {
@@ -610,7 +799,7 @@ const SMALL2 = 120 * zFactor;      // px²-squared-diagonal threshold (~11px dia
       ctx.stroke();
     });
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    const title = document.querySelector("h1").textContent;
+    const title = `${document.querySelector("h1").textContent} — ${scoreVersion.toUpperCase()} scores`;
     ctx.font = `800 ${Math.max(11, size.x * 0.015)}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
@@ -632,10 +821,18 @@ const SMALL2 = 120 * zFactor;      // px²-squared-diagonal threshold (~11px dia
 
   /* ---------- boot ---------- */
   await ensureMeta();
+  try {
+    const r = await fetch(V2_FILE, { cache: "no-cache" });
+    if (!r.ok) throw new Error(`${V2_FILE}: ${r.status}`);
+    v2Data = await r.json();
+  } catch (e) {
+    alert("Could not load V2 data: " + e.message);
+  }
   try { await ensureData("countries"); } catch (e) { /* data may not exist yet */ }
   await ensureBoundary("countries");
   await setMode(mode);
   if (mode === "admin1") await setMode("admin1");
+  setScoreVersion(scoreVersion);
 })();
 
 /* ---------- header minimize ---------- */

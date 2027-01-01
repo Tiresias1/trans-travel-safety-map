@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bilbo+Swash+Caps&family=EB+Garamond:wght@600&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="css/style.css?v=20261125e">
+  <link rel="stylesheet" href="css/style.css?v=20270101a">
 </head>
 <body>
   <header id="siteHeader">
@@ -28,6 +28,11 @@
       <button id="btnCountries" class="toggleBtn active" role="tab" aria-selected="true">Countries</button>
       <button id="btnAdmin1" class="toggleBtn" role="tab" aria-selected="false">States/Provinces</button>
     </div>
+    <div id="versionToggle" role="tablist" aria-label="Scores shown on the map">
+      <button id="btnV1" class="toggleBtn active" role="tab" aria-selected="true">V1 scores</button>
+      <button id="btnV2" class="toggleBtn" role="tab" aria-selected="false">V2 scores</button>
+    </div>
+    <button id="btnDiffs" class="linkBtn" type="button">V1/V2 differences</button>
     <button id="btnAbout" class="linkBtn" type="button">Methodology &amp; About</button>
     <button id="btnScreenshot" class="linkBtn" type="button">Screenshot</button>
     <span id="loadingStatus" class="muted" hidden></span>
@@ -47,9 +52,16 @@
       <div><i style="background:#f9c96a"></i>0.40–0.60 Elevated Risk</div>
       <div><i style="background:#a5c85f"></i>0.60–0.80 Reduced Risk</div>
       <div><i style="background:#62b3a4"></i>0.80–1.00 Low Risk</div>
-      <div><i style="background:#999"></i>No data</div>
+      <div><i style="background:#999"></i><span id="legendNoData">No data</span></div>
+      <div id="legendUnrated" hidden><i style="background:#b7a6d9"></i>In V2, not yet rated</div>
     </div>
   </div>
+
+  <dialog id="diffDialog">
+    <h2>V1/V2 score differences</h2>
+    <div id="diffContent"></div>
+    <button id="diffClose" class="linkBtn" type="button">Close</button>
+  </dialog>
 
   <dialog id="aboutDialog">
     <h2>Methodology &amp; About</h2>
@@ -59,6 +71,6 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script src="js/app.js?v=20261130u"></script>
+  <script src="js/app.js?v=20270101a"></script>
 </body>
 </html>

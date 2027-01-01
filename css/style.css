@@ -56,12 +56,13 @@ h1 { font-size: 1.6rem; margin: 0 0 2px; }
 
 #controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 8px 16px;
   flex: none;
 }
-#toggle { display: flex; border: 1px solid #3a3f4a; border-radius: 6px; overflow: hidden; }
+#toggle, #versionToggle { display: flex; border: 1px solid #3a3f4a; border-radius: 6px; overflow: hidden; }
 .toggleBtn {
   background: transparent; color: var(--text);
   border: 0; padding: 6px 14px; cursor: pointer; font-size: 0.9rem;
@@ -112,10 +113,35 @@ h1 { font-size: 1.6rem; margin: 0 0 2px; }
   display: flex; justify-content: space-between;
   width: 200px; color: var(--muted); font-size: 0.7rem; margin-bottom: 6px;
 }
+.legendBands div[hidden], #legend[hidden] { display: none; }
 .legendBands div { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .legendBands i {
   width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none;
 }
+
+/* V1 | V2 popup columns; stacked on narrow screens */
+.compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; overflow-wrap: break-word; }
+.compare > section + section { border-left: 1px solid #3a3f4a; padding-left: 20px; }
+.compare-version {
+  color: var(--accent); font-weight: 700; font-size: 0.75rem;
+  text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px;
+}
+.compare .popup-text h4 { margin: 10px 0 4px; }
+/* zoom buttons draw above popups and would cover a full-width one */
+@media (max-width: 700px) { #map.popup-open .leaflet-control-zoom { display: none; } }
+.compare pre { white-space: pre-wrap; font-size: 0.75rem; }
+@media (max-width: 700px) {
+  .compare { grid-template-columns: minmax(0, 1fr); }
+  .compare > section + section { border-left: 0; padding-left: 0; border-top: 2px solid var(--accent); padding-top: 10px; }
+}
+
+#diffDialog { max-width: 960px; }
+.diffScroll { overflow-x: auto; }
+#diffDialog table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
+#diffDialog th, #diffDialog td { padding: 3px 8px; border-bottom: 1px solid #343945; text-align: right; }
+#diffDialog th { cursor: pointer; }
+#diffDialog th:first-child, #diffDialog td:first-child { text-align: left; }
+#diffDialog td .linkBtn { text-align: left; padding: 0; }
 
 /* Leaflet popup theming */
 .leaflet-popup-content-wrapper {
@@ -181,7 +207,7 @@ dialog p, dialog li { font-size: 0.9rem; line-height: 1.55; }
 
 .src-note {
   font-size: 0.78em;
-  color: #555;
+  color: #9aa3b0;
   margin-top: 2px;
   line-height: 1.35;
 }
