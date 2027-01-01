@@ -491,3 +491,38 @@ aggregates (means $0.0041-$0.0061/call, max $0.0192, worst wave $37.02 at
 n=8046). No paid lane may exceed these caps; exceeding a cap triggers SR7
 review (redesign lane architecture), never silent truncation. This amendment
 is dated and committed before any scale judging, per section 9 commitment 3.
+
+## Addendum H — From-scratch rater, rater_v3 (2027-01-01, written before its full run)
+
+Supersedes Addendum C (panel), Addendum G items 2 and 4 (lanes, no retries) and every earlier
+use of V1 `iterativeScore` as a seed or partner basis. Proof runs on 10
+regions preceded this addendum; no full-frame rater_v3 score existed.
+
+1. **Frame.** All 160 staged regions (90 countries, 70 ADM1); target 160/160.
+2. **No V1 influence.** Staged records are cut to a blind-field whitelist on
+   load. Stage-1 starting values and stage-2 partners come only from fresh
+   ratings against `anchors/synthetic_anchors_v2.md`.
+3. **Models.** `mistral-vibe/mistral-5-nano:high` (via pi),
+   `deepseek/deepseek-v4.1-flash-1214:floor` and `meta/muse-ember-1.1`
+   (OpenRouter, strict JSON schema, reasoning effort high).
+4. **Stage 1.** Each region alone: nano 3 replicates, deepseek 2, muse 2.
+   The rubric and five-point directive are those of `single_rate_v4`; the
+   reply is compact JSON (factor statuses, three anchor comparisons, short
+   reason, rating).
+5. **Stage 2.** Partners from stage-1 means across models, `focal_v2` rules
+   (3 nearest countries; ADM1: parent + 2 nearest siblings; estimated ADM1:
+   parent anchor), seed 20261230, 2 repeats with A/B slots swapped.
+6. **Aggregation.** Per model: start at its stage-1 mean, apply the focal
+   region's pair ratings in schedule order with alpha 0.20 (updates 1–20),
+   0.08 (21–25), 0.05 after. Score = unweighted mean of the model estimates.
+7. **Failures.** Retry only transport or format failure, at most 3 attempts,
+   every attempt logged. No retry for a score value; no reply repair.
+8. **Input rules** (`rater_v3_sanitize.py`; research files unedited): a
+   stated V1 band/score value fails the build; process notes about scores,
+   bands and V1 are omitted and listed in `input-rules.json`; a surviving
+   V1/contract-band mention fails the build; accented spellings of the
+   region's own names are neutralised.
+9. **Reporting.** Failures, cost, time, between-model disagreement, regions
+   with model spread > 0.15. Comparison with V1 numbers only after the run is
+   final, as a diagnostic; no rerun or re-tuning follows from it.
+10. **Cash.** OpenRouter cap $6 for the full run (task limit $10).
